@@ -23019,6 +23019,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+function envValue(name) {
+  const value = process.env[name]?.trim();
+  return value && !/^\$\{.*\}$/.test(value) ? value : void 0;
+}
 function resolveOpReference(ref) {
   try {
     const out = execFileSync("op", ["read", ref], {
@@ -23069,7 +23073,7 @@ Expected TOML form: api_key = "your_64_character_hex_key"`;
   );
 }
 async function loadConfig() {
-  let raw = process.env.SPIFFY_API_KEY?.trim();
+  let raw = envValue("SPIFFY_API_KEY");
   if (!raw) {
     raw = loadFromTomlFallback()?.trim();
   }
@@ -23085,7 +23089,7 @@ See README for details.`
   const apiKey = raw.startsWith("op://") ? resolveOpReference(raw).trim() : raw;
   return {
     apiKey,
-    baseUrl: process.env.SPIFFY_BASE_URL?.trim() || "https://api.spiffy.co",
+    baseUrl: envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co",
     dryRun: process.env.SPIFFY_DRY_RUN === "1"
   };
 }

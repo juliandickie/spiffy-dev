@@ -127,6 +127,38 @@ describe("loadConfig", () => {
     expect(config.dryRun).toBe(true);
   });
 
+  it("treats unexpanded ${...} text as unset", async () => {
+    process.env.SPIFFY_API_KEY = "${SPIFFY_API_KEY}";
+    process.env.SPIFFY_BASE_URL = "${SPIFFY_BASE_URL}";
+    process.env.SPIFFY_DRY_RUN = "${SPIFFY_DRY_RUN}";
+    mockReadFileSync.mockReturnValue('api_key = "key_from_toml"\n');
+    expect(await loadConfig()).toEqual({
+      apiKey: "key_from_toml",
+      baseUrl: "https://api.spiffy.co",
+      dryRun: false,
+    });
+  });
+
+  it("says the key is not set when it is unexpanded text and there is no config file", async () => {
+    process.env.SPIFFY_API_KEY = "${SPIFFY_API_KEY}";
+    mockReadFileSync.mockImplementation(() => {
+      throw enoent();
+    });
+    await expect(loadConfig()).rejects.toThrow(/SPIFFY_API_KEY is not set/);
+  });
+
+  it("gives every variable in plugin/.mcp.json an empty default", async () => {
+    // Without ":-", Claude Code passes the text ${NAME} through when NAME is not set.
+    const { readFileSync } = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const url = new URL("../../plugin/.mcp.json", import.meta.url);
+    const { env } = JSON.parse(readFileSync(url, "utf8")).mcpServers.spiffy;
+    expect(env).toEqual({
+      SPIFFY_API_KEY: "${SPIFFY_API_KEY:-}",
+      SPIFFY_BASE_URL: "${SPIFFY_BASE_URL:-}",
+      SPIFFY_DRY_RUN: "${SPIFFY_DRY_RUN:-}",
+    });
+  });
+
   it("respects SPIFFY_BASE_URL override", async () => {
     process.env.SPIFFY_API_KEY = "sk_live_x";
     process.env.SPIFFY_BASE_URL = "https://api-staging.spiffy.co";
