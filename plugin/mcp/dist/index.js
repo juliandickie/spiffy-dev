@@ -23762,6 +23762,16 @@ async function checkPromoCode(client, args) {
   }
   return client.postRead("/v2/promos/check", body);
 }
+async function listPromos(client, { search, page, per_page }) {
+  const { data } = await client.get("/v2/promos/");
+  const term = search?.trim().toLowerCase();
+  const found = term ? data.filter(
+    (promo) => [promo.code, promo.name, promo.code_prefix].some((text) => text?.toLowerCase().includes(term))
+  ) : data;
+  const size = per_page ?? (page ? 25 : found.length);
+  const start = ((page ?? 1) - 1) * size;
+  return { total: found.length, data: found.slice(start, start + size) };
+}
 var gate = {
   confirmed_by_user: external_exports.literal(true),
   confirmation_summary: external_exports.string().min(1)
@@ -23770,13 +23780,13 @@ var codeStatus = external_exports.enum(["active", "redeemed", "revoked", "expire
 function registerPromoTools(server, client) {
   server.tool(
     "promo_list",
-    "List all promos. Each promo carries code (null for unique mode), name, mode (shared or unique), application (checkouts or products), scope_targets, starts_at, expire_at, status (scheduled, active, expired or inactive), summary, issued_count, redeemed_count, customer_count and attachments. Amount discounts are in the smallest currency unit (cents).",
+    "List promos of every status. Use search or per_page: an account can have hundreds, and the answer can take 30 seconds. To see whether one exact code exists, promo_check is faster. total counts every match. Each promo carries code (null for unique mode), name, mode (shared or unique), application (checkouts or products), scope_targets, starts_at, expire_at, status (scheduled, active, expired or inactive), summary, issued_count, redeemed_count, customer_count and attachments. Amount discounts are in the smallest currency unit (cents).",
     {
-      page: external_exports.number().int().optional(),
-      per_page: external_exports.number().int().optional(),
-      search: external_exports.string().optional()
+      page: external_exports.number().int().positive().optional().describe("25 a page unless per_page says otherwise."),
+      per_page: external_exports.number().int().positive().optional(),
+      search: external_exports.string().optional().describe("Part of the code, the name or the unique-code prefix, in any case.")
     },
-    async (args) => jsonResult(await client.get("/v2/promos/", normalizeFilterArgs(args)))
+    async (args) => jsonResult(await listPromos(client, args))
   );
   server.tool(
     "promo_get",

@@ -16,6 +16,7 @@ vi.mock("node:fs", async () => {
 
 import { SpiffyClient } from "../../src/client.js";
 import {
+  listPromos,
   issuePromoCode,
   revokePromoCode,
   reissuePromoCode,
@@ -257,5 +258,40 @@ describe("checkPromoCode", () => {
       checkPromoCode(client, { code: "ABC", checkout_id: 1, product_id: 2 }),
     ).rejects.toThrow(/at most one context/);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("listPromos", () => {
+  // Spiffy sends every promo, whatever is asked for.
+  const everyPromo = [
+    { id: 1, code: "198SCOTT", name: "198SCOTT", status: "active" },
+    { id: 2, code: "SPRING20", name: "Clinic spring sale", status: "expired" },
+    { id: 3, code: null, name: "Clinic unique codes", code_prefix: "IDDTEST", status: "active" },
+  ];
+  const list = async (args: Parameters<typeof listPromos>[1]) => {
+    const mockFetch = vi.fn().mockResolvedValue(ok({ data: everyPromo }));
+    const result = await listPromos(new SpiffyClient(baseConfig, mockFetch), args);
+    return { ...result, ids: result.data.map((promo) => promo.id), url: String(mockFetch.mock.calls[0][0]) };
+  };
+
+  it("searches the code and the name, in any case, and finds expired promos too", async () => {
+    expect((await list({ search: "scott" })).ids).toEqual([1]);
+    expect(await list({ search: " CLINIC " })).toMatchObject({ ids: [2, 3], total: 2 });
+    expect((await list({ search: "iddtest" })).ids).toEqual([3]);
+    expect(await list({ search: "JANENOV26A7KQ" })).toMatchObject({ ids: [], total: 0 });
+  });
+
+  it("pages after the search, and total counts every match", async () => {
+    expect(await list({ per_page: 2 })).toMatchObject({ ids: [1, 2], total: 3 });
+    expect(await list({ per_page: 2, page: 2 })).toMatchObject({ ids: [3], total: 3 });
+    expect(await list({ search: "clinic", per_page: 1, page: 2 })).toMatchObject({ ids: [3], total: 2 });
+    expect(await list({ page: 2 })).toMatchObject({ ids: [], total: 3 });
+  });
+
+  it("returns every promo when nothing is asked for, and sends Spiffy nothing that it ignores", async () => {
+    const all = await list({});
+    expect(all).toMatchObject({ ids: [1, 2, 3], total: 3 });
+    expect((await list({ search: "scott", page: 1, per_page: 5 })).url).toBe(all.url);
+    expect(all.url).not.toContain("?");
   });
 });

@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - An error page that claims to be JSON no longer hides the HTTP status, and one audit entry always stays on one line.
 
+- **`promo_list` ignored `search`, `page` and `per_page`.** Spiffy sends every promo whatever is asked for, 281 of them on one account. The tool now searches the code, the name and the unique-code prefix itself, and pages the result. `/spiffy-promo` uses `promo_check` to see whether a code is taken, which takes 2 to 3 seconds in place of up to 30.
+
 ## [0.4.0] - 2026-11-19
 
 Brings the plugin up to Spiffy release r87 (17 November 2026), Promotions. A promo can now be scoped to products and work on every checkout that sells them with no dashboard step, can be scheduled, can issue a unique code per customer, and can be checked for why it does or does not apply. `/spiffy-promo` now uses product scope by default.

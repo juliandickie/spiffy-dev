@@ -59,7 +59,7 @@ If any required field is missing (customer, discount, or checkout), ask the user
 
    - Otherwise take the customer's first name (letters only), uppercase it, append the month and year as `MMMYY` (e.g. `NOV26`), and add 4 random uppercase letters or digits. Example: `JANENOV26A7KQ`.
 
-   - Call `promo_list` with `search` set to the code. If it exists, regenerate (up to 5 attempts). If still colliding, ask the user for a custom code.
+   - Call `promo_check` with only the code. Read only the `promotion_found` check: the code is free when it fails, and taken when it passes, also by an expired promo. The other checks do not matter here. If the code is taken and you made it, make another (up to 5 attempts). If the user gave it, or all 5 are taken, ask the user for another code.
 
 5. **Compute the dates and amounts.**
 
@@ -117,7 +117,7 @@ If any required field is missing (customer, discount, or checkout), ask the user
 
    - Read every entry in `checks[]`. If any check fails, show the failing checks with their `detail` and do not present the message as ready. Offer `promo_update` (a partial update, so send only the field to fix) where the fix is a field on the promo.
 
-9. **On success, output what follows.** `dry_run: true` in the result means that nothing was created, so say that instead. `audit_warning` means that the promo exists and the log does not have it, so add that. After an error that says Spiffy "may still have made this change", look for the code with `promo_list` before you try again.
+9. **On success, output what follows.** `dry_run: true` in the result means that nothing was created, so say that instead. `audit_warning` means that the promo exists and the log does not have it, so add that. After an error that says Spiffy "may still have made this change", look for the code with `promo_check` before you try again.
 
    **Part A - Status:**
 
