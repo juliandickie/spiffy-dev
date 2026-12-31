@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **The server failed to start unless `SPIFFY_BASE_URL` was set.** `plugin/.mcp.json` named three environment variables with no default, and Claude Code passes the text `${SPIFFY_BASE_URL}` through when the variable is not set. The server then used that text as the web address. All three now have an empty default.
 
-- **The key in `config.toml` was never used.** The text `${SPIFFY_API_KEY}` counted as a key, so the server sent it to Spiffy and skipped the file. `mcp/src/config.ts` now treats unexpanded `${...}` text as not set.
+- **The key in `config.toml` was never used.** The text `${SPIFFY_API_KEY}` counted as a key, so the server used it and skipped the file. `mcp/src/config.ts` now treats unexpanded `${...}` text as not set.
 
 ## [0.4.0] - 2026-11-19
 
