@@ -17,7 +17,7 @@ export class SpiffyClient {
 
   async get<T>(path: string, params?: Record<string, QueryValue>): Promise<T> {
     const url = this.buildUrl(path, params);
-    return this.request<T>(url, { method: "GET" });
+    return this.request<T>(url, { method: "GET" }, true);
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {
@@ -40,7 +40,7 @@ export class SpiffyClient {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    });
+    }, true);
   }
 
   async put<T>(path: string, body: unknown): Promise<T> {
@@ -96,6 +96,7 @@ export class SpiffyClient {
   private async request<T>(
     url: string,
     init: RequestInit,
+    isRead = false,
     attempt = 0,
   ): Promise<T> {
     const headers: Record<string, string> = {
@@ -105,26 +106,32 @@ export class SpiffyClient {
     };
     const response = await this.fetchImpl(url, { ...init, headers });
 
-    if (this.shouldRetry(response.status) && attempt < 3) {
+    // Spiffy reads no idempotency key, so "a retried POST is a second write"
+    // (its API docs). A 5xx can follow a write that went through; a 429 cannot.
+    const isServerError = response.status >= 500;
+    if ((response.status === 429 || (isRead && isServerError)) && attempt < 3) {
       const delay = this.retryDelayMs(response, attempt);
       await this.sleepImpl(delay);
-      return this.request<T>(url, init, attempt + 1);
+      return this.request<T>(url, init, isRead, attempt + 1);
     }
 
     if (!response.ok) {
-      const contentType = response.headers.get("content-type") ?? "";
-      const body = contentType.includes("application/json")
-        ? await response.json()
-        : await response.text();
-      throw parseErrorResponse(response.status, body);
+      const text = await response.text();
+      let body: unknown = text;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Not JSON, whatever the header says. The text is the best detail there is.
+      }
+      const error = parseErrorResponse(response.status, body);
+      if (!isRead && isServerError) {
+        error.message += " Spiffy may still have made this change. Check before you try again.";
+      }
+      throw error;
     }
 
     if (response.status === 204) return undefined as unknown as T;
     return (await response.json()) as T;
-  }
-
-  private shouldRetry(status: number): boolean {
-    return status === 429 || (status >= 500 && status < 600);
   }
 
   private retryDelayMs(response: Response, attempt: number): number {

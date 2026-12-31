@@ -61,7 +61,8 @@ function loadFromTomlFallback(): string | undefined {
   } catch (err) {
     throw new Error(
       `Spiffy config at ${path} exists but is not valid TOML. ` +
-        `Underlying error: ${(err as Error).message}` +
+        // Only the first line: the parser then quotes the file, key included.
+        `Underlying error: ${(err as Error).message.split("\n")[0]}` +
         (looksLikeDotenv ? dotenvHint : tomlHint),
     );
   }
@@ -99,6 +100,7 @@ export async function loadConfig(): Promise<SpiffyConfig> {
   return {
     apiKey,
     baseUrl: envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co",
-    dryRun: process.env.SPIFFY_DRY_RUN === "1",
+    // A safety switch must not read "true" as off.
+    dryRun: !/^(0|false|no|off)$/i.test(envValue("SPIFFY_DRY_RUN") ?? "0"),
   };
 }

@@ -107,7 +107,7 @@ export async function createReport(
     operation: "report.create",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? "unknown"),
-  });
+  }, response);
   return response;
 }
 
@@ -133,7 +133,7 @@ export async function updateReport(
     operation: "report.update",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? report_id),
-  });
+  }, response);
   return response;
 }
 
@@ -142,15 +142,18 @@ export async function deleteReport(
   args: DeleteReportArgs,
 ): Promise<unknown> {
   requireConfirmation(args.confirmed_by_user, args.confirmation_summary);
-  const response = await client.delete(`/v2/reports/${args.report_id}`);
+  const response = (await client.delete(`/v2/reports/${args.report_id}`)) ?? {
+    deleted: true,
+    report_id: args.report_id,
+  };
   writeAuditEntry({
     timestamp: new Date(),
     operator: currentOperator(),
     operation: "report.delete",
     summary: args.confirmation_summary,
     responseId: String(args.report_id),
-  });
-  return response ?? { deleted: true, report_id: args.report_id };
+  }, response);
+  return response;
 }
 
 export async function createReportRun(

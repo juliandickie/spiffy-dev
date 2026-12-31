@@ -55,7 +55,7 @@ export async function createCustomerMagicLink(
     operation: "login.customer_magic_link",
     summary: args.confirmation_summary,
     responseId: `customer_${args.customer_id}`,
-  });
+  }, response);
   return response;
 }
 
@@ -76,7 +76,7 @@ export async function createCustomerMagicLinkByEmail(
     operation: "login.customer_magic_link_by_email",
     summary: args.confirmation_summary,
     responseId: args.email,
-  });
+  }, response);
   return response;
 }
 
@@ -95,7 +95,7 @@ export async function createAffiliateMagicLink(
     operation: "login.affiliate_magic_link",
     summary: args.confirmation_summary,
     responseId: `affiliate_${args.affiliate_id}`,
-  });
+  }, response);
   return response;
 }
 

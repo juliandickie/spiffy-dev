@@ -117,7 +117,7 @@ Claude should call the `account_get` tool and return your account details (accou
 |---|---|---|
 | `SPIFFY_API_KEY` | (none) | **Required, unless the key is in `config.toml`.** Your Spiffy API key (literal or `op://` reference). |
 | `SPIFFY_BASE_URL` | `https://api.spiffy.co` | Override for testing. |
-| `SPIFFY_DRY_RUN` | unset | Set to `1` to block all writes and return synthetic responses (for testing). |
+| `SPIFFY_DRY_RUN` | unset | Set to `1` to block all writes and return synthetic responses (for testing). Any value except `0`, `false`, `no` or `off` turns it on. |
 
 ## Troubleshooting
 

@@ -49,6 +49,7 @@ interface V1CheckoutListResponse {
     name: string;
     url_slug: string;
   }>;
+  note?: string;
 }
 
 export async function listCheckouts(
@@ -65,6 +66,9 @@ export async function listCheckouts(
   return {
     ...response,
     checkouts: response.checkouts.filter((c) => c.status === args.status),
+    note:
+      `count is the total for every status, not only '${args.status}'. This page held ` +
+      `${response.checkouts.length} checkouts before the filter. Read on until a page holds 0.`,
   };
 }
 

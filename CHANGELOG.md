@@ -12,6 +12,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **The key in `config.toml` was never used.** The text `${SPIFFY_API_KEY}` counted as a key, so the server used it and skipped the file. `mcp/src/config.ts` now treats unexpanded `${...}` text as not set.
 
+- **A write that got a server error was sent again, up to three more times.** Spiffy reads no idempotency key, so each repeat could be a second note, report or replacement code. Only reads are repeated after a 5xx now. The error for a write says to check before trying again. A rate limit (429) is still repeated.
+
+- **A finished write could be reported as failed.** If the audit log could not be written, the tool returned an error after the change was made. The result now carries `audit_warning` instead.
+
+- **Dry runs were written to the audit log as real changes.** They are no longer recorded.
+
+- **`SPIFFY_DRY_RUN=true` did not turn dry run on.** Only `1` did, so writes went out. Any value except `0`, `false`, `no` or `off` turns it on now.
+
+- **A `config.toml` that could not be parsed printed the API key in the error.** Only the first line of the parser's message is shown now.
+
+- **`checkout_list` with a status filter returned a `count` for every status.** The result now has a `note` that says so.
+
+- An error page that claims to be JSON no longer hides the HTTP status, and one audit entry always stays on one line.
+
 ## [0.4.0] - 2026-11-19
 
 Brings the plugin up to Spiffy release r87 (17 November 2026), Promotions. A promo can now be scoped to products and work on every checkout that sells them with no dashboard step, can be scheduled, can issue a unique code per customer, and can be checked for why it does or does not apply. `/spiffy-promo` now uses product scope by default.
