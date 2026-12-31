@@ -278,7 +278,10 @@ async function main(): Promise<void> {
     await check("r87. promo_list carries mode, application, status", async () => {
       const resp = await client.get<{
         data?: Array<{ mode?: string; application?: string; status?: string }>;
-      }>("/v2/promos/", { per_page: 1 });
+        meta?: { pagination?: unknown };
+      }>("/v2/promos/");
+      // listPromos searches one answer, so it would miss promos on later pages.
+      if (resp.meta?.pagination) return { status: "FAIL", detail: "Spiffy pages this list now, and promo_list reads one page" };
       const p = resp.data?.[0];
       if (!p) return { status: "SKIP", detail: "no promos on the account" };
       if (!p.mode || !p.application || !p.status) {

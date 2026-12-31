@@ -127,6 +127,36 @@ export async function checkPromoCode(
   return client.postRead("/v2/promos/check", body);
 }
 
+interface ListedPromo {
+  id: number;
+  code: string | null;
+  name: string | null;
+  code_prefix?: string | null;
+}
+
+export interface ListPromosArgs {
+  search?: string;
+  page?: number;
+  per_page?: number;
+}
+
+// Spiffy sends every promo and ignores search and paging, so both happen here.
+export async function listPromos(
+  client: SpiffyClient,
+  { search, page, per_page }: ListPromosArgs,
+): Promise<{ total: number; data: ListedPromo[] }> {
+  const { data } = await client.get<{ data: ListedPromo[] }>("/v2/promos/");
+  const term = search?.trim().toLowerCase();
+  const found = term
+    ? data.filter((promo) =>
+        [promo.code, promo.name, promo.code_prefix].some((text) => text?.toLowerCase().includes(term)),
+      )
+    : data;
+  const size = per_page ?? (page ? 25 : found.length);
+  const start = ((page ?? 1) - 1) * size;
+  return { total: found.length, data: found.slice(start, start + size) };
+}
+
 const gate = {
   confirmed_by_user: z.literal(true),
   confirmation_summary: z.string().min(1),
@@ -143,18 +173,19 @@ export function registerPromoTools(
 ): void {
   server.tool(
     "promo_list",
-    "List all promos. Each promo carries code (null for unique mode), name, mode " +
+    "List scheduled, active and expired promos (promo_get also reads a deleted one). An account " +
+      "can have hundreds, so use search or per_page to keep the answer small. Every call takes up " +
+      "to 30 seconds whatever you ask for, so make one good search, not page after page. To see " +
+      "whether one exact code exists, promo_check is faster. total counts every match. Each promo carries code (null for unique mode), name, mode " +
       "(shared or unique), application (checkouts or products), scope_targets, starts_at, " +
-      "expire_at, status (scheduled, active, expired or inactive), summary, " +
-      "issued_count, redeemed_count, customer_count and attachments. Amount discounts " +
+      "expire_at, status, summary, issued_count, redeemed_count, customer_count and attachments. Amount discounts " +
       "are in the smallest currency unit (cents).",
     {
-      page: z.number().int().optional(),
-      per_page: z.number().int().optional(),
-      search: z.string().optional(),
+      page: z.number().int().positive().optional().describe("25 a page unless per_page says otherwise."),
+      per_page: z.number().int().positive().optional(),
+      search: z.string().optional().describe("Part of the code, the name or the unique-code prefix, in any case."),
     },
-    async (args) =>
-      jsonResult(await client.get("/v2/promos/", normalizeFilterArgs(args))),
+    async (args) => jsonResult(await listPromos(client, args)),
   );
 
   server.tool(

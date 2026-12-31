@@ -560,3 +560,15 @@ It changes nothing, so the plugin sends it through `client.postRead` and it runs
 ### 10.8 Error details reach the caller
 
 Spiffy puts the machine-readable reason in `details.reason` and field problems in `details.fields[]`. Only the error message survives the MCP tool boundary, so since v0.4.0 `parseErrorResponse` appends the details JSON to the message.
+
+### 10.9 GET /v2/promos sends everything and is slow
+
+Checked live on 2027-01-01 on an account with 281 promos. The endpoint ignores `search` and `per_page`, sends every promo (320 KB) and takes 15 to 30 seconds. The published spec says that it lists active promos, but it also sends expired ones (198 of the 281) and scheduled ones. `promo_list` does the search and the paging itself. To see whether one exact code exists, use `promo_check` with only the code. It takes 2 to 3 seconds, finds expired promos, and answers `promotion_found: false` with `promo: null` for a free code.
+
+### 10.10 A date with no time is midnight UTC at the start of that day
+
+Checked live on 2027-01-01. `expire_at: "2027-01-02"` came back as `2027-01-02T00:00:00.000Z`, which is 10 am in Brisbane on January 2 and 7 pm in New York on January 1.
+
+### 10.11 A code with one use shows "Only 1 left" on the checkout
+
+Seen on 2027-01-01 with `order_limit: 1` and the `?c=CODE` link. The customer sees the badge on the product.

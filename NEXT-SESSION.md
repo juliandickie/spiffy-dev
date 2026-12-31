@@ -1,4 +1,6 @@
-# NEXT SESSION - Spiffy plugin 0.4.0 (r87 Promotions) awaits review, a live create test and release
+# NEXT SESSION - Spiffy plugin 0.4.0 (r87 Promotions) awaits a publish token and release
+
+**Update, 2027-01-01.** The r87 work, pull request 24 and pull request 25 are merged. The live create test (item 2 below) passed on account 1008: product scope, all 11 checks, and $1 off on the logged-out checkout. Test promo 29205 is expired and unused. The release now needs only the publish token (item 3) and Julian's go for the tag. Before you tag, move the "Unreleased" lines in `CHANGELOG.md` under 0.4.0. The rest of this file is as written on 2026-11-19.
 
 Updated 2026-11-19 by the session that brought the plugin up to Spiffy release r87. The work is on branch `feat/r87-promotions` with a PR open against main. Nothing is merged, tagged or published.
 
