@@ -70,11 +70,11 @@ describe("writeAuditEntry", () => {
 
     expect(mockMkdirSync).toHaveBeenCalled();
     const mkdirPath = String(mockMkdirSync.mock.calls[0][0]);
-    expect(mkdirPath).toContain(".local/share/spiffy-plugin");
+    expect(String(mkdirPath).replaceAll("\\", "/")).toContain(".local/share/spiffy-plugin");
 
     expect(mockAppendFileSync).toHaveBeenCalledTimes(1);
     const [path, line, encoding] = mockAppendFileSync.mock.calls[0];
-    expect(String(path)).toContain(".local/share/spiffy-plugin/audit.log");
+    expect(String(path).replaceAll("\\", "/")).toContain(".local/share/spiffy-plugin/audit.log");
     expect(String(line)).toContain("note.add");
     expect(encoding).toBe("utf8");
   });
