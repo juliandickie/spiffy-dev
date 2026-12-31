@@ -39,9 +39,9 @@ export function refuseUnknownArguments(server: McpServer): void {
   const tool = server.tool.bind(server) as (...args: unknown[]) => { inputSchema?: unknown };
   server.tool = ((...args: unknown[]) => {
     const registered = tool(...args);
-    if (registered.inputSchema) {
-      registered.inputSchema = (registered.inputSchema as ZodObject<ZodRawShape>).strict();
-    }
+    const schema = registered.inputSchema as Partial<ZodObject<ZodRawShape>> | undefined;
+    // The SDK builds the schema of a tool with no arguments another way, without strict().
+    if (schema?.strict) registered.inputSchema = schema.strict();
     return registered;
   }) as unknown as McpServer["tool"];
 }

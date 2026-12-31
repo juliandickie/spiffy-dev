@@ -23276,9 +23276,8 @@ function refuseUnknownArguments(server) {
   const tool = server.tool.bind(server);
   server.tool = (...args) => {
     const registered = tool(...args);
-    if (registered.inputSchema) {
-      registered.inputSchema = registered.inputSchema.strict();
-    }
+    const schema = registered.inputSchema;
+    if (schema?.strict) registered.inputSchema = schema.strict();
     return registered;
   };
 }
