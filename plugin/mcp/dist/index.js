@@ -23240,7 +23240,8 @@ var SpiffyClient = class {
     const empty = init.method === "DELETE" ? void 0 : {};
     if (response.status === 204) return empty;
     try {
-      return await response.json() ?? empty;
+      const text = await response.text();
+      return text.trim() || isRead ? JSON.parse(text) ?? empty : empty;
     } catch (err) {
       if (isRead) throw err;
       throw new Error(`Spiffy's answer could not be read: ${err.message}.${UNCERTAIN}`);
@@ -23604,7 +23605,7 @@ async function updatePromo(client, args) {
   }, response);
   return response;
 }
-var scopeTargetSchema = external_exports.object({
+var scopeTargetSchema = external_exports.strictObject({
   type: external_exports.enum(["product", "product_option", "product_option_price"]),
   id: external_exports.number().int().positive()
 });
@@ -23974,13 +23975,13 @@ function registerAnalyticsTools(server, client) {
       objId: external_exports.string().optional().describe("Checkout or product ID when object is not 'account'"),
       metrics: external_exports.array(external_exports.string()).min(1).describe("Metric names, e.g. ['revenue', 'orders']"),
       groupBy: external_exports.string().describe("'interval' for a time series, or a dimension name"),
-      period: external_exports.object({
+      period: external_exports.strictObject({
         start: external_exports.string().describe("UTC ISO 8601 start"),
         end: external_exports.string().describe("UTC ISO 8601 end")
       }).describe("Query window (UTC ISO 8601)"),
       compare: external_exports.union([
         external_exports.literal("previous_period"),
-        external_exports.object({ start: external_exports.string(), end: external_exports.string() })
+        external_exports.strictObject({ start: external_exports.string(), end: external_exports.string() })
       ]).optional().describe("'previous_period' or an explicit {start, end} window"),
       grouping: external_exports.enum(["day", "week", "month"]).optional().describe("Bucket size when groupBy is 'interval'"),
       touch: external_exports.enum(["first", "last"]).optional().describe("Attribution touch model for dimension breakdowns")
@@ -23990,13 +23991,13 @@ function registerAnalyticsTools(server, client) {
 }
 
 // src/tools/reports.ts
-var reportFilterSchema = external_exports.object({
+var reportFilterSchema = external_exports.strictObject({
   name: external_exports.string().describe("Filter name from report_types_list"),
   comparison: external_exports.string().describe("Comparison operator, e.g. 'eq', 'in'"),
   values: external_exports.array(external_exports.unknown()).optional(),
   value: external_exports.unknown().optional()
 });
-var reportUserSchema = external_exports.object({
+var reportUserSchema = external_exports.strictObject({
   user_id: external_exports.number().int().optional(),
   email: external_exports.string().optional()
 });

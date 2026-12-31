@@ -135,7 +135,7 @@ export async function updatePromo(
   return response;
 }
 
-const scopeTargetSchema = z.object({
+const scopeTargetSchema = z.strictObject({
   type: z.enum(["product", "product_option", "product_option_price"]),
   id: z.number().int().positive(),
 });

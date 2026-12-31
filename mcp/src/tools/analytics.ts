@@ -100,7 +100,7 @@ export function registerAnalyticsTools(
         .string()
         .describe("'interval' for a time series, or a dimension name"),
       period: z
-        .object({
+        .strictObject({
           start: z.string().describe("UTC ISO 8601 start"),
           end: z.string().describe("UTC ISO 8601 end"),
         })
@@ -108,7 +108,7 @@ export function registerAnalyticsTools(
       compare: z
         .union([
           z.literal("previous_period"),
-          z.object({ start: z.string(), end: z.string() }),
+          z.strictObject({ start: z.string(), end: z.string() }),
         ])
         .optional()
         .describe("'previous_period' or an explicit {start, end} window"),

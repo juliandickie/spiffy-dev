@@ -28,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **`checkout_list` with a status filter returned a `count` for every status.** The result now has a `note` that says so.
 
-- **A tool ignored an argument it did not know.** `promo_create` with `percent: 20` made a promo with no discount and reported success. Every tool refuses an unknown argument now. The churn skill named a filter that does not exist, and that is corrected.
+- **A tool ignored an argument it did not know.** `promo_create` with `percent: 20` made a promo with no discount and reported success. Every tool refuses an unknown argument now, also inside a value such as a report filter. The churn skill named a filter that does not exist, and that is corrected.
 
 - **`/spiffy-doctor` told Claude to print the whole API key.** It shows the first 4 characters and the length now.
 

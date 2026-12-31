@@ -35,17 +35,15 @@ describe("the built server", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it("starts, answers a tool with no arguments, and refuses an unknown argument in every write", async () => {
+  it("starts, answers a tool with no arguments, and refuses an unknown argument in every tool", async () => {
     const { tools } = await client.listTools();
     expect(tools.length).toBeGreaterThan(40);
     const bare = tools.filter((tool) => Object.keys(tool.inputSchema.properties ?? {}).length === 0);
     expect(bare.length).toBeGreaterThan(0);
     for (const { name } of bare) expect((await client.callTool({ name, arguments: {} })).isError, name).toBeFalsy();
-    const writes = tools.filter((tool) => tool.inputSchema.properties?.confirmed_by_user);
-    expect(writes.length).toBeGreaterThan(10);
-    for (const tool of tools) {
-      if (bare.includes(tool)) continue;
-      expect(tool.inputSchema.additionalProperties, tool.name).toBe(false);
+    for (const { name } of tools.filter((tool) => !bare.includes(tool))) {
+      const refused = await client.callTool({ name, arguments: { not_an_argument: 1 } });
+      expect([refused.isError, JSON.stringify(refused.content)], name).toEqual([true, expect.stringContaining("not_an_argument")]);
     }
   });
 });

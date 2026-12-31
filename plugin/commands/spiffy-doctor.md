@@ -36,10 +36,10 @@ If neither yields a key, startup fails and zero Spiffy tools register. If `confi
 
    - If the length is 0, it is not set. Continue.
 
-4. **Inspect the TOML fallback file.** Check whether `~/.config/spiffy-plugin/config.toml` exists via Bash with `ls -l`. Then show its lines with the values cut to 4 characters. Do not read the file any other way.
+4. **Inspect the TOML fallback file.** Check whether `~/.config/spiffy-plugin/config.toml` exists via Bash with `ls -l`. Then show its lines with the values, and anything else that looks like a key, cut to 4 characters. Do not read the file any other way.
 
    ```bash
-   sed -E 's/(=[[:space:]]*["'"'"']?.{0,4}).*/\1.../' ~/.config/spiffy-plugin/config.toml
+   sed -E -e 's/(=[[:space:]]*["'"'"']?.{0,4}).*/\1.../' -e 's/([[:alnum:]]{4})[[:alnum:]]{8,}/\1.../g' ~/.config/spiffy-plugin/config.toml
    ```
 
    - If it does not exist and the env var is unset, that is the whole problem. The user has not configured a key at all. Give them the two correct options verbatim, the `SPIFFY_API_KEY` env var, or creating the TOML file with `api_key = "..."`.

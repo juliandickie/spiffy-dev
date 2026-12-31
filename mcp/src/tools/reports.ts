@@ -11,14 +11,15 @@ import { WRITE_WARNING, requireConfirmation } from "./writes.js";
 // report_types_list is the authoritative discovery endpoint; do not
 // hard-code this list in prompts.
 
-const reportFilterSchema = z.object({
+// Strict, because a filter with a misspelled field would run without it.
+const reportFilterSchema = z.strictObject({
   name: z.string().describe("Filter name from report_types_list"),
   comparison: z.string().describe("Comparison operator, e.g. 'eq', 'in'"),
   values: z.array(z.unknown()).optional(),
   value: z.unknown().optional(),
 });
 
-const reportUserSchema = z.object({
+const reportUserSchema = z.strictObject({
   user_id: z.number().int().optional(),
   email: z.string().optional(),
 });

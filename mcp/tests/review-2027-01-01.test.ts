@@ -20,6 +20,7 @@ import * as promos from "../src/tools/promos.js";
 import * as reports from "../src/tools/reports.js";
 import * as writes from "../src/tools/writes.js";
 import { refuseUnknownArguments } from "../src/tools/util.js";
+import { registerAnalyticsTools } from "../src/tools/analytics.js";
 import { registerPaymentTools } from "../src/tools/payments.js";
 import { registerOrderTools } from "../src/tools/orders.js";
 import { registerSubscriptionTools } from "../src/tools/subscriptions.js";
@@ -61,6 +62,10 @@ describe("a write that may have gone through is not sent again", () => {
     const limited = vi.fn().mockImplementation(async () => json(429, { error: { code: "rate_limit_exceeded", message: "Too many requests" } }));
     await expect(new SpiffyClient(config, limited, nosleep).post("/v2/x", {})).rejects.toThrow(/Too many requests.*Nothing was changed/);
     expect(limited).toHaveBeenCalledTimes(1);
+  });
+
+  it("an empty answer to a read is an error, because it would look like no records", async () => {
+    await expect(new SpiffyClient(config, vi.fn().mockImplementation(async () => new Response("", { status: 200 }))).get("/v2/x")).rejects.toThrow();
   });
 
   it("still repeats a read, but not once the monthly quota is used up", async () => {
@@ -171,7 +176,7 @@ describe("every write", () => {
   });
 
   it.each(Object.entries(all))("%s is logged once, and an empty answer or a full disk does not make it fail", async (_, write) => {
-    const answers = [new Response(null, { status: 204 }), json(200, null), json(200, { data: { id: 9 } })];
+    const answers = [new Response(null, { status: 204 }), json(200, null), new Response("", { status: 201 }), json(200, { data: { id: 9 } })];
     const client = new SpiffyClient(config, vi.fn().mockImplementation(async () => answers.shift()));
     await write(client);
     await write(client);
@@ -203,6 +208,42 @@ describe("tools", () => {
     expect(f).not.toHaveBeenCalled();
     const right = await client.callTool({ name: "promo_create", arguments: { ...yes, onetime_discount_type: "percent", onetime_discount_offset: 20 } });
     expect(right.isError).toBeFalsy();
+  });
+
+  it("refuse an unknown field inside a value too", async () => {
+    const f = vi.fn().mockImplementation(async () => json(200, {}));
+    const api = new SpiffyClient(config, f);
+    const client = await connect((s) => { reports.registerReportTools(s, api); registerAnalyticsTools(s, api); writes.registerWriteTools(s, api); });
+    const yes = { confirmed_by_user: true, confirmation_summary: "Approved" };
+    const day = { start: "2026-12-01", end: "2026-12-31" };
+    for (const [name, args, wrong] of [
+      ["report_create", { ...yes, type: "product_sales", filters: [{ name: "a", comparison: "in", ids: [1] }] }, "ids"],
+      ["report_create", { ...yes, type: "product_sales", users: [{ user_email: "a@b.co" }] }, "user_email"],
+      ["promo_create", { ...yes, code: "A1", scope_targets: [{ type: "product", id: 1, qty: 2 }] }, "qty"],
+      ["analytics_query", { object: "account", metrics: ["revenue"], groupBy: "interval", period: { ...day, from: "x" } }, "from"],
+      ["analytics_query", { object: "account", metrics: ["revenue"], groupBy: "interval", period: day, compare: { ...day, from: "x" } }, "from"],
+    ] as const) {
+      const refused = await client.callTool({ name, arguments: args });
+      expect([refused.isError, JSON.stringify(refused.content)], name).toEqual([true, expect.stringContaining(wrong)]);
+    }
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform === "win32")("spiffy-doctor never prints a key, whatever is wrong with the file", async () => {
+    const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const { execFileSync } = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    const guide = readFileSync(new URL("../../plugin/commands/spiffy-doctor.md", import.meta.url), "utf8");
+    const command = guide.match(/^ *(sed .*config\.toml)$/m)![1]!;
+    const home = mkdtempSync(`${process.env.TMPDIR ?? "/tmp"}/doctor-`);
+    mkdirSync(`${home}/.config/spiffy-plugin`, { recursive: true });
+    const key = "0123456789abcdef".repeat(4);
+    for (const text of [`api_key = "${key}"`, `api_key="${key}"`, `SPIFFY_API_KEY=${key}`, key, `api_key: "${key}"`, `{"api_key": "${key}"}`, `api_key "${key}"`, `api_key =\n"${key}"`, `# old ${key}`, `a = 1 # ${key}`]) {
+      writeFileSync(`${home}/.config/spiffy-plugin/config.toml`, `${text}\n`);
+      const shown = execFileSync("/bin/sh", ["-c", command], { env: { HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+      expect(shown, text).not.toContain(key.slice(0, 9));
+      expect(shown.trim(), text).not.toBe("");
+    }
+    rmSync(home, { recursive: true });
   });
 
   it("take every filter that a skill tells Claude to send", async () => {

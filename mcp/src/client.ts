@@ -144,7 +144,8 @@ export class SpiffyClient {
     const empty = (init.method === "DELETE" ? undefined : {}) as T;
     if (response.status === 204) return empty;
     try {
-      return ((await response.json()) as T) ?? empty;
+      const text = await response.text();
+      return text.trim() || isRead ? ((JSON.parse(text) as T) ?? empty) : empty;
     } catch (err) {
       if (isRead) throw err;
       throw new Error(`Spiffy's answer could not be read: ${(err as Error).message}.${UNCERTAIN}`);
