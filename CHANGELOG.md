@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **The server failed to start unless `SPIFFY_BASE_URL` was set.** `plugin/.mcp.json` named three environment variables with no default, and Claude Code passes the text `${SPIFFY_BASE_URL}` through when the variable is not set. The server then used that text as the web address. All three now have an empty default.
+
+- **The key in `config.toml` was never used.** The text `${SPIFFY_API_KEY}` counted as a key, so the server used it and skipped the file. `mcp/src/config.ts` now treats unexpanded `${...}` text as not set.
+
 ## [0.4.0] - 2026-11-19
 
 Brings the plugin up to Spiffy release r87 (17 November 2026), Promotions. A promo can now be scoped to products and work on every checkout that sells them with no dashboard step, can be scheduled, can issue a unique code per customer, and can be checked for why it does or does not apply. `/spiffy-promo` now uses product scope by default.

@@ -10,6 +10,12 @@ export interface SpiffyConfig {
   dryRun: boolean;
 }
 
+// Claude Code passes "${NAME}" through as text when NAME is not set.
+function envValue(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value && !/^\$\{.*\}$/.test(value) ? value : undefined;
+}
+
 function resolveOpReference(ref: string): string {
   try {
     const out = execFileSync("op", ["read", ref], {
@@ -72,7 +78,7 @@ function loadFromTomlFallback(): string | undefined {
 }
 
 export async function loadConfig(): Promise<SpiffyConfig> {
-  let raw = process.env.SPIFFY_API_KEY?.trim();
+  let raw = envValue("SPIFFY_API_KEY");
 
   if (!raw) {
     raw = loadFromTomlFallback()?.trim();
@@ -92,7 +98,7 @@ export async function loadConfig(): Promise<SpiffyConfig> {
 
   return {
     apiKey,
-    baseUrl: process.env.SPIFFY_BASE_URL?.trim() || "https://api.spiffy.co",
+    baseUrl: envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co",
     dryRun: process.env.SPIFFY_DRY_RUN === "1",
   };
 }
