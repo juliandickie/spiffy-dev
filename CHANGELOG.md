@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A write that got a server error was sent again, up to three more times.** Spiffy reads no idempotency key, so each repeat could be a second note, report or replacement code. Only reads are repeated after a 5xx now. The error for a write says to check before trying again. A rate limit (429) is still repeated.
 
+- **A write with no clear answer did not say that it may have gone through.** A lost connection said only "fetch failed", and an answer that was not JSON gave a parser error. A redirect was followed, which turns a write into a read that looks like a success. All three are errors that say to check first.
+
 - **A finished write could be reported as failed.** If the audit log could not be written, the tool returned an error after the change was made. The result now carries `audit_warning` instead.
 
 - **Dry runs were written to the audit log as real changes.** They are no longer recorded.

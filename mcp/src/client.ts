@@ -8,6 +8,8 @@ type QueryValue = string | number | boolean;
 const defaultSleep: SleepFn = (ms) =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+const UNCERTAIN = " Spiffy may still have made this change. Check before you try again.";
+
 export class SpiffyClient {
   constructor(
     private readonly config: SpiffyConfig,
@@ -104,7 +106,15 @@ export class SpiffyClient {
       Accept: "application/json",
       ...((init.headers as Record<string, string>) ?? {}),
     };
-    const response = await this.fetchImpl(url, { ...init, headers });
+    let response: Response;
+    try {
+      // Following a redirect would turn a write into a read, and report success for it.
+      const redirect = isRead ? "follow" : "manual";
+      response = await this.fetchImpl(url, { ...init, headers, redirect });
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy gave no answer: ${(err as Error).message}.${UNCERTAIN}`);
+    }
 
     // Spiffy reads no idempotency key, so "a retried POST is a second write"
     // (its API docs). A 5xx can follow a write that went through; a 429 cannot.
@@ -125,13 +135,18 @@ export class SpiffyClient {
       }
       const error = parseErrorResponse(response.status, body);
       if (!isRead && isServerError) {
-        error.message += " Spiffy may still have made this change. Check before you try again.";
+        error.message += UNCERTAIN;
       }
       throw error;
     }
 
     if (response.status === 204) return undefined as unknown as T;
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy's answer could not be read: ${(err as Error).message}.${UNCERTAIN}`);
+    }
   }
 
   private retryDelayMs(response: Response, attempt: number): number {

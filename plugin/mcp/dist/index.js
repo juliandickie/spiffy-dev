@@ -23120,6 +23120,7 @@ function parseErrorResponse(status, body) {
 
 // src/client.ts
 var defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var UNCERTAIN = " Spiffy may still have made this change. Check before you try again.";
 var SpiffyClient = class {
   constructor(config2, fetchImpl = fetch, sleepImpl = defaultSleep) {
     this.config = config2;
@@ -23199,7 +23200,14 @@ var SpiffyClient = class {
       Accept: "application/json",
       ...init.headers ?? {}
     };
-    const response = await this.fetchImpl(url, { ...init, headers });
+    let response;
+    try {
+      const redirect = isRead ? "follow" : "manual";
+      response = await this.fetchImpl(url, { ...init, headers, redirect });
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy gave no answer: ${err.message}.${UNCERTAIN}`);
+    }
     const isServerError = response.status >= 500;
     if ((response.status === 429 || isRead && isServerError) && attempt < 3) {
       const delay = this.retryDelayMs(response, attempt);
@@ -23215,12 +23223,17 @@ var SpiffyClient = class {
       }
       const error2 = parseErrorResponse(response.status, body);
       if (!isRead && isServerError) {
-        error2.message += " Spiffy may still have made this change. Check before you try again.";
+        error2.message += UNCERTAIN;
       }
       throw error2;
     }
     if (response.status === 204) return void 0;
-    return await response.json();
+    try {
+      return await response.json();
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy's answer could not be read: ${err.message}.${UNCERTAIN}`);
+    }
   }
   retryDelayMs(response, attempt) {
     const baseMs = 500 * Math.pow(2, attempt);

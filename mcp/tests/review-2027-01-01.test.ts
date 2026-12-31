@@ -55,6 +55,25 @@ describe("a write that may have gone through is not sent again", () => {
   });
 });
 
+describe("a write with no clear answer says that it may have gone through", () => {
+  const unclear = {
+    "a lost connection": async () => { throw new TypeError("fetch failed"); },
+    "an answer that is not JSON": async () => new Response("<html>", { status: 200 }),
+  };
+  it.each(Object.entries(unclear))("%s", async (_, answer) => {
+    const client = new SpiffyClient(config, vi.fn().mockImplementation(answer), nosleep);
+    await expect(client.post("/v2/x", {})).rejects.toThrow(/may still have made this change/);
+    const read = (await client.get("/v2/x").catch((e) => e)) as Error;
+    expect(read.message).not.toMatch(/may still have made/);
+  });
+
+  it("does not follow a redirect, which would turn the write into a read", async () => {
+    const f = vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location: "/login" } }));
+    await expect(new SpiffyClient(config, f, nosleep).post("/v2/x", {})).rejects.toMatchObject({ status: 302 });
+    expect(f.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
+  });
+});
+
 describe("audit log", () => {
   it("does not turn a finished write into an error when the log cannot be written", async () => {
     fsMock.appendFileSync.mockImplementation(() => {
