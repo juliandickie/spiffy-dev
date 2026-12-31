@@ -1,0 +1,34 @@
+name: Tests
+
+# The team uses Windows and this is built on a Mac, so a fault that shows only on
+# Windows would reach the team first. No secrets here: the tests never call a live service.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: The built file in the repo is the current one
+        run: git diff --exit-code -- ../plugin/mcp/dist

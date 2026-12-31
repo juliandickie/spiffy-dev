@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { loadConfig } from "./config.js";
 import { SpiffyClient } from "./client.js";
 import { SpiffyError } from "./errors.js";
+import { refuseUnknownArguments } from "./tools/util.js";
 import { registerMetaTools } from "./tools/meta.js";
 import { registerCustomerTools } from "./tools/customers.js";
 import { registerOrderTools } from "./tools/orders.js";
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
     version: "0.4.0",
   });
 
+  refuseUnknownArguments(server);
   registerMetaTools(server, client);
   registerCustomerTools(server, client);
   registerOrderTools(server, client);

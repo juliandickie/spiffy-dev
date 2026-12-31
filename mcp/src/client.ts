@@ -8,6 +8,8 @@ type QueryValue = string | number | boolean;
 const defaultSleep: SleepFn = (ms) =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+const UNCERTAIN = " Spiffy may still have made this change. Check before you try again.";
+
 export class SpiffyClient {
   constructor(
     private readonly config: SpiffyConfig,
@@ -17,7 +19,7 @@ export class SpiffyClient {
 
   async get<T>(path: string, params?: Record<string, QueryValue>): Promise<T> {
     const url = this.buildUrl(path, params);
-    return this.request<T>(url, { method: "GET" });
+    return this.request<T>(url, { method: "GET" }, true);
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {
@@ -40,7 +42,7 @@ export class SpiffyClient {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    });
+    }, true);
   }
 
   async put<T>(path: string, body: unknown): Promise<T> {
@@ -96,6 +98,7 @@ export class SpiffyClient {
   private async request<T>(
     url: string,
     init: RequestInit,
+    isRead = false,
     attempt = 0,
   ): Promise<T> {
     const headers: Record<string, string> = {
@@ -103,36 +106,59 @@ export class SpiffyClient {
       Accept: "application/json",
       ...((init.headers as Record<string, string>) ?? {}),
     };
-    const response = await this.fetchImpl(url, { ...init, headers });
-
-    if (this.shouldRetry(response.status) && attempt < 3) {
-      const delay = this.retryDelayMs(response, attempt);
-      await this.sleepImpl(delay);
-      return this.request<T>(url, init, attempt + 1);
+    let response: Response;
+    try {
+      // Following a redirect would turn a write into a read, and report success for it.
+      const redirect = isRead ? "follow" : "manual";
+      response = await this.fetchImpl(url, { ...init, headers, redirect });
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy gave no answer: ${(err as Error).message}.${UNCERTAIN}`);
     }
 
     if (!response.ok) {
-      const contentType = response.headers.get("content-type") ?? "";
-      const body = contentType.includes("application/json")
-        ? await response.json()
-        : await response.text();
-      throw parseErrorResponse(response.status, body);
+      const { status } = response;
+      const text = await response.text().catch(() => ""); // the connection can drop here too
+      // Only a read is repeated. "A retried POST is a second write" (Spiffy's API docs), and a
+      // write that waits for a rate limit could go out after the user has cancelled it. A
+      // refusal for the monthly quota counts against that quota, so it is not repeated either.
+      const quotaIsUsedUp = text.includes("monthly_limit_exceeded");
+      if (isRead && ((status === 429 && !quotaIsUsedUp) || status >= 500) && attempt < 3) {
+        await this.sleepImpl(this.retryDelayMs(response, attempt));
+        return this.request<T>(url, init, isRead, attempt + 1);
+      }
+      let body: unknown = text;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Not JSON, whatever the header says. The text is the best detail there is.
+      }
+      const error = parseErrorResponse(status, body);
+      // A form often answers a finished write with a redirect.
+      if (!isRead && (status >= 500 || status < 400)) error.message += UNCERTAIN;
+      if (!isRead && status === 429 && !quotaIsUsedUp) error.message += " Nothing was changed. Try again in a minute.";
+      throw error;
     }
 
-    if (response.status === 204) return undefined as unknown as T;
-    return (await response.json()) as T;
-  }
-
-  private shouldRetry(status: number): boolean {
-    return status === 429 || (status >= 500 && status < 600);
+    // The caller reads an id from a write's answer, so an empty one must not look like a failure.
+    const empty = (init.method === "DELETE" ? undefined : {}) as T;
+    if (response.status === 204) return empty;
+    try {
+      const text = await response.text();
+      return text.trim() || isRead ? ((JSON.parse(text) as T) ?? empty) : empty;
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy's answer could not be read: ${(err as Error).message}.${UNCERTAIN}`);
+    }
   }
 
   private retryDelayMs(response: Response, attempt: number): number {
     // Exponential backoff: 500ms, 1000ms, 2000ms for attempts 0, 1, 2
     const baseMs = 500 * Math.pow(2, attempt);
     // Respect X-RateLimit-Reset (Unix seconds) if present and within a reasonable range.
+    // Every answer carries it, so it only means "wait" on a 429.
     const reset = response.headers.get("X-RateLimit-Reset");
-    if (reset) {
+    if (reset && response.status === 429) {
       const resetMs = Number(reset) * 1000 - Date.now();
       if (resetMs > 0 && resetMs < 60_000) return resetMs;
     }

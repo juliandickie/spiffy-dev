@@ -1,3 +1,6 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ZodObject, ZodRawShape } from "zod";
+
 export function jsonResult(data: unknown): {
   content: { type: "text"; text: string }[];
 } {
@@ -25,4 +28,20 @@ export function normalizeFilterArgs(
     out[key] = v as string | number | boolean;
   }
   return out;
+}
+
+/**
+ * Make every tool registered from here on refuse an argument it does not know.
+ * The SDK drops one without a word, so a promo sent with `percent` in place of
+ * `onetime_discount_offset` would be created with no discount.
+ */
+export function refuseUnknownArguments(server: McpServer): void {
+  const tool = server.tool.bind(server) as (...args: unknown[]) => { inputSchema?: unknown };
+  server.tool = ((...args: unknown[]) => {
+    const registered = tool(...args);
+    const schema = registered.inputSchema as Partial<ZodObject<ZodRawShape>> | undefined;
+    // The SDK builds the schema of a tool with no arguments another way, without strict().
+    if (schema?.strict) registered.inputSchema = schema.strict();
+    return registered;
+  }) as unknown as McpServer["tool"];
 }

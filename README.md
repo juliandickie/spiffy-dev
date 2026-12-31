@@ -116,8 +116,8 @@ Claude should call the `account_get` tool and return your account details (accou
 | Env var | Default | Purpose |
 |---|---|---|
 | `SPIFFY_API_KEY` | (none) | **Required, unless the key is in `config.toml`.** Your Spiffy API key (literal or `op://` reference). |
-| `SPIFFY_BASE_URL` | `https://api.spiffy.co` | Override for testing. |
-| `SPIFFY_DRY_RUN` | unset | Set to `1` to block all writes and return synthetic responses (for testing). |
+| `SPIFFY_BASE_URL` | `https://api.spiffy.co` | Override for testing. It must start with `https://`, or be on `localhost`. |
+| `SPIFFY_DRY_RUN` | unset | Set to `1` to block all writes and return synthetic responses (for testing). Any value except `0`, `false`, `no` or `off` turns it on. |
 
 ## Troubleshooting
 
@@ -131,13 +131,13 @@ Claude should call the `account_get` tool and return your account details (accou
 
 ## Audit log
 
-Every write operation (notes, promo creation and updates, issued-code issue, revoke and reissue, saved-report changes, magic-link token generation) is logged to:
+Every write that Spiffy confirmed (notes, promo creation and updates, issued-code issue, revoke and reissue, saved-report changes, magic-link token generation) is logged to:
 
 ```
 ~/.local/share/spiffy-plugin/audit.log
 ```
 
-One line per operation: timestamp, operator, action, response ID, and the confirmation summary the user approved. Rotate or archive periodically.
+One line per operation: timestamp, operator, action, response ID, and the confirmation summary the user approved. A write that ended without a clear answer is not in the log, and its error says so. The log holds customer emails, so a new one is readable by you only. For a log from before this version, run `chmod 600 ~/.local/share/spiffy-plugin/audit.log`. Rotate or archive periodically.
 
 ## License
 

@@ -16,7 +16,7 @@ export function registerPaymentTools(
 
   server.tool(
     "payments_list",
-    "List payments. Filter by status ('successful', 'failed', 'refunded') for dashboards.",
+    "List payments. Filter by status ('succeeded', 'failed', 'refunded') for dashboards.",
     {
       page: z.number().int().optional(),
       per_page: z.number().int().optional(),

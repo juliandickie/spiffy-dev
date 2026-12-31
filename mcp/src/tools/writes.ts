@@ -49,7 +49,7 @@ export async function addCustomerNote(
     operation: "note.add",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? "unknown"),
-  });
+  }, response);
   return response;
 }
 
@@ -114,7 +114,7 @@ export async function createPromo(
     operation: "promo.create",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? "unknown"),
-  });
+  }, response);
   return response;
 }
 
@@ -131,11 +131,11 @@ export async function updatePromo(
     operation: "promo.update",
     summary: args.confirmation_summary,
     responseId: String(id),
-  });
+  }, response);
   return response;
 }
 
-const scopeTargetSchema = z.object({
+const scopeTargetSchema = z.strictObject({
   type: z.enum(["product", "product_option", "product_option_price"]),
   id: z.number().int().positive(),
 });

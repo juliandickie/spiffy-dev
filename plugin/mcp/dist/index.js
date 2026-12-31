@@ -23061,7 +23061,7 @@ Expected TOML form: api_key = "your_64_character_hex_key"`;
     parsed = import_toml.default.parse(raw);
   } catch (err) {
     throw new Error(
-      `Spiffy config at ${path} exists but is not valid TOML. Underlying error: ${err.message}` + (looksLikeDotenv ? dotenvHint : tomlHint)
+      `Spiffy config at ${path} exists but is not valid TOML. Underlying error: ${err.message.split("\n")[0]}` + (looksLikeDotenv ? dotenvHint : tomlHint)
     );
   }
   if (typeof parsed.api_key === "string" && parsed.api_key.trim() !== "") {
@@ -23087,10 +23087,18 @@ See README for details.`
     );
   }
   const apiKey = raw.startsWith("op://") ? resolveOpReference(raw).trim() : raw;
+  if (/[^\x21-\x7e]/.test(apiKey)) {
+    throw new Error("The Spiffy API key holds a space, a line break or another character that no key has. Copy it again.");
+  }
+  const baseUrl = (envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co").replace(/\/+$/, "");
+  if (!/^https:\/\//i.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(baseUrl)) {
+    throw new Error("SPIFFY_BASE_URL must start with https://, because the API key is sent to it.");
+  }
   return {
     apiKey,
-    baseUrl: envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co",
-    dryRun: process.env.SPIFFY_DRY_RUN === "1"
+    baseUrl,
+    // A safety switch must not read "true" as off.
+    dryRun: !/^(0|false|no|off)$/i.test(envValue("SPIFFY_DRY_RUN") ?? "0")
   };
 }
 
@@ -23106,6 +23114,10 @@ var SpiffyError = class extends Error {
 };
 function parseErrorResponse(status, body) {
   if (body && typeof body === "object" && "error" in body) {
+    if (typeof body.error === "string") {
+      const v1 = body;
+      return new SpiffyError(v1.error, status, `HTTP ${status}: ${v1.error_description ?? v1.error}`);
+    }
     const structured = body;
     const code = structured.error?.code ?? "unknown_error";
     const message = structured.error?.message ?? `HTTP ${status}`;
@@ -23119,6 +23131,7 @@ function parseErrorResponse(status, body) {
 
 // src/client.ts
 var defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var UNCERTAIN = " Spiffy may still have made this change. Check before you try again.";
 var SpiffyClient = class {
   constructor(config2, fetchImpl = fetch, sleepImpl = defaultSleep) {
     this.config = config2;
@@ -23127,7 +23140,7 @@ var SpiffyClient = class {
   }
   async get(path, params) {
     const url = this.buildUrl(path, params);
-    return this.request(url, { method: "GET" });
+    return this.request(url, { method: "GET" }, true);
   }
   async post(path, body) {
     if (this.config.dryRun) return this.dryRunResponse("POST", path, body);
@@ -23148,7 +23161,7 @@ var SpiffyClient = class {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
-    });
+    }, true);
   }
   async put(path, body) {
     if (this.config.dryRun) return this.dryRunResponse("PUT", path, body);
@@ -23192,33 +23205,52 @@ var SpiffyClient = class {
     ).join("&");
     return `${base}?${qs}`;
   }
-  async request(url, init, attempt = 0) {
+  async request(url, init, isRead = false, attempt = 0) {
     const headers = {
       Authorization: `Bearer ${this.config.apiKey}`,
       Accept: "application/json",
       ...init.headers ?? {}
     };
-    const response = await this.fetchImpl(url, { ...init, headers });
-    if (this.shouldRetry(response.status) && attempt < 3) {
-      const delay = this.retryDelayMs(response, attempt);
-      await this.sleepImpl(delay);
-      return this.request(url, init, attempt + 1);
+    let response;
+    try {
+      const redirect = isRead ? "follow" : "manual";
+      response = await this.fetchImpl(url, { ...init, headers, redirect });
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy gave no answer: ${err.message}.${UNCERTAIN}`);
     }
     if (!response.ok) {
-      const contentType = response.headers.get("content-type") ?? "";
-      const body = contentType.includes("application/json") ? await response.json() : await response.text();
-      throw parseErrorResponse(response.status, body);
+      const { status } = response;
+      const text = await response.text().catch(() => "");
+      const quotaIsUsedUp = text.includes("monthly_limit_exceeded");
+      if (isRead && (status === 429 && !quotaIsUsedUp || status >= 500) && attempt < 3) {
+        await this.sleepImpl(this.retryDelayMs(response, attempt));
+        return this.request(url, init, isRead, attempt + 1);
+      }
+      let body = text;
+      try {
+        body = JSON.parse(text);
+      } catch {
+      }
+      const error2 = parseErrorResponse(status, body);
+      if (!isRead && (status >= 500 || status < 400)) error2.message += UNCERTAIN;
+      if (!isRead && status === 429 && !quotaIsUsedUp) error2.message += " Nothing was changed. Try again in a minute.";
+      throw error2;
     }
-    if (response.status === 204) return void 0;
-    return await response.json();
-  }
-  shouldRetry(status) {
-    return status === 429 || status >= 500 && status < 600;
+    const empty = init.method === "DELETE" ? void 0 : {};
+    if (response.status === 204) return empty;
+    try {
+      const text = await response.text();
+      return text.trim() || isRead ? JSON.parse(text) ?? empty : empty;
+    } catch (err) {
+      if (isRead) throw err;
+      throw new Error(`Spiffy's answer could not be read: ${err.message}.${UNCERTAIN}`);
+    }
   }
   retryDelayMs(response, attempt) {
     const baseMs = 500 * Math.pow(2, attempt);
     const reset = response.headers.get("X-RateLimit-Reset");
-    if (reset) {
+    if (reset && response.status === 429) {
       const resetMs = Number(reset) * 1e3 - Date.now();
       if (resetMs > 0 && resetMs < 6e4) return resetMs;
     }
@@ -23240,6 +23272,15 @@ function normalizeFilterArgs(args) {
     out[key] = v;
   }
   return out;
+}
+function refuseUnknownArguments(server) {
+  const tool = server.tool.bind(server);
+  server.tool = (...args) => {
+    const registered = tool(...args);
+    const schema = registered.inputSchema;
+    if (schema?.strict) registered.inputSchema = schema.strict();
+    return registered;
+  };
 }
 
 // src/tools/meta.ts
@@ -23419,7 +23460,7 @@ function registerPaymentTools(server, client) {
   );
   server.tool(
     "payments_list",
-    "List payments. Filter by status ('successful', 'failed', 'refunded') for dashboards.",
+    "List payments. Filter by status ('succeeded', 'failed', 'refunded') for dashboards.",
     {
       page: external_exports.number().int().optional(),
       per_page: external_exports.number().int().optional(),
@@ -23479,21 +23520,28 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir as homedir2, userInfo } from "node:os";
 import { dirname, join as join2 } from "node:path";
 function escapeField(s) {
-  return s.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/"/g, '\\"');
+  return s.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/"/g, '\\"');
 }
 function formatAuditLine(entry) {
   const ts = entry.timestamp.toISOString();
   const summary = escapeField(entry.summary);
-  return `${ts}	${entry.operator}	${entry.operation}	response_id=${entry.responseId}	summary="${summary}"
+  return `${ts}	${entry.operator}	${entry.operation}	response_id=${escapeField(entry.responseId)}	summary="${summary}"
 `;
 }
 function auditLogPath() {
   return join2(homedir2(), ".local", "share", "spiffy-plugin", "audit.log");
 }
-function writeAuditEntry(entry) {
-  const path = auditLogPath();
-  mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, formatAuditLine(entry), "utf8");
+function writeAuditEntry(entry, response) {
+  const result = response && typeof response === "object" ? response : {};
+  if (result.dry_run === true) return;
+  try {
+    const path = auditLogPath();
+    mkdirSync(dirname(path), { recursive: true, mode: 448 });
+    appendFileSync(path, formatAuditLine(entry), { encoding: "utf8", mode: 384 });
+  } catch (err) {
+    result.audit_warning = `The change was made, but the audit log was not written: ${err.message}`;
+    console.error(`[spiffy-mcp] ${result.audit_warning}`);
+  }
 }
 function currentOperator() {
   try {
@@ -23527,7 +23575,7 @@ async function addCustomerNote(client, args) {
     operation: "note.add",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? "unknown")
-  });
+  }, response);
   return response;
 }
 async function createPromo(client, args) {
@@ -23541,7 +23589,7 @@ async function createPromo(client, args) {
     operation: "promo.create",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? "unknown")
-  });
+  }, response);
   return response;
 }
 async function updatePromo(client, args) {
@@ -23554,10 +23602,10 @@ async function updatePromo(client, args) {
     operation: "promo.update",
     summary: args.confirmation_summary,
     responseId: String(id)
-  });
+  }, response);
   return response;
 }
-var scopeTargetSchema = external_exports.object({
+var scopeTargetSchema = external_exports.strictObject({
   type: external_exports.enum(["product", "product_option", "product_option_price"]),
   id: external_exports.number().int().positive()
 });
@@ -23658,7 +23706,7 @@ async function auditedPost(client, path, body, operation, summary) {
     operation,
     summary,
     responseId: String(response?.data?.id ?? "unknown")
-  });
+  }, response);
   return response;
 }
 async function issuePromoCode(client, args) {
@@ -23868,7 +23916,8 @@ async function listCheckouts(client, args) {
   if (!args.status) return response;
   return {
     ...response,
-    checkouts: response.checkouts.filter((c) => c.status === args.status)
+    checkouts: response.checkouts.filter((c) => c.status === args.status),
+    note: `count is the total for every status, not only '${args.status}'. This page held ${response.checkouts.length} checkouts before the filter. Read on until a page holds 0.`
   };
 }
 function registerCheckoutTools(server, client) {
@@ -23926,13 +23975,13 @@ function registerAnalyticsTools(server, client) {
       objId: external_exports.string().optional().describe("Checkout or product ID when object is not 'account'"),
       metrics: external_exports.array(external_exports.string()).min(1).describe("Metric names, e.g. ['revenue', 'orders']"),
       groupBy: external_exports.string().describe("'interval' for a time series, or a dimension name"),
-      period: external_exports.object({
+      period: external_exports.strictObject({
         start: external_exports.string().describe("UTC ISO 8601 start"),
         end: external_exports.string().describe("UTC ISO 8601 end")
       }).describe("Query window (UTC ISO 8601)"),
       compare: external_exports.union([
         external_exports.literal("previous_period"),
-        external_exports.object({ start: external_exports.string(), end: external_exports.string() })
+        external_exports.strictObject({ start: external_exports.string(), end: external_exports.string() })
       ]).optional().describe("'previous_period' or an explicit {start, end} window"),
       grouping: external_exports.enum(["day", "week", "month"]).optional().describe("Bucket size when groupBy is 'interval'"),
       touch: external_exports.enum(["first", "last"]).optional().describe("Attribution touch model for dimension breakdowns")
@@ -23942,13 +23991,13 @@ function registerAnalyticsTools(server, client) {
 }
 
 // src/tools/reports.ts
-var reportFilterSchema = external_exports.object({
+var reportFilterSchema = external_exports.strictObject({
   name: external_exports.string().describe("Filter name from report_types_list"),
   comparison: external_exports.string().describe("Comparison operator, e.g. 'eq', 'in'"),
   values: external_exports.array(external_exports.unknown()).optional(),
   value: external_exports.unknown().optional()
 });
-var reportUserSchema = external_exports.object({
+var reportUserSchema = external_exports.strictObject({
   user_id: external_exports.number().int().optional(),
   email: external_exports.string().optional()
 });
@@ -23976,7 +24025,7 @@ async function createReport(client, args) {
     operation: "report.create",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? "unknown")
-  });
+  }, response);
   return response;
 }
 async function updateReport(client, args) {
@@ -23995,20 +24044,23 @@ async function updateReport(client, args) {
     operation: "report.update",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? report_id)
-  });
+  }, response);
   return response;
 }
 async function deleteReport(client, args) {
   requireConfirmation(args.confirmed_by_user, args.confirmation_summary);
-  const response = await client.delete(`/v2/reports/${args.report_id}`);
+  const response = await client.delete(`/v2/reports/${args.report_id}`) ?? {
+    deleted: true,
+    report_id: args.report_id
+  };
   writeAuditEntry({
     timestamp: /* @__PURE__ */ new Date(),
     operator: currentOperator(),
     operation: "report.delete",
     summary: args.confirmation_summary,
     responseId: String(args.report_id)
-  });
-  return response ?? { deleted: true, report_id: args.report_id };
+  }, response);
+  return response;
 }
 async function createReportRun(client, args) {
   return client.post(`/v2/reports/${args.report_id}/runs`, {});
@@ -24173,7 +24225,7 @@ async function createCustomerMagicLink(client, args) {
     operation: "login.customer_magic_link",
     summary: args.confirmation_summary,
     responseId: `customer_${args.customer_id}`
-  });
+  }, response);
   return response;
 }
 async function createCustomerMagicLinkByEmail(client, args) {
@@ -24190,7 +24242,7 @@ async function createCustomerMagicLinkByEmail(client, args) {
     operation: "login.customer_magic_link_by_email",
     summary: args.confirmation_summary,
     responseId: args.email
-  });
+  }, response);
   return response;
 }
 async function createAffiliateMagicLink(client, args) {
@@ -24205,7 +24257,7 @@ async function createAffiliateMagicLink(client, args) {
     operation: "login.affiliate_magic_link",
     summary: args.confirmation_summary,
     responseId: `affiliate_${args.affiliate_id}`
-  });
+  }, response);
   return response;
 }
 function registerLoginTools(server, client) {
@@ -24304,6 +24356,7 @@ async function main() {
     name: "spiffy",
     version: "0.4.0"
   });
+  refuseUnknownArguments(server);
   registerMetaTools(server, client);
   registerCustomerTools(server, client);
   registerOrderTools(server, client);

@@ -18,8 +18,18 @@ interface StructuredErrorBody {
   };
 }
 
+// The v1 endpoints (account, checkouts, login links) answer in this older shape.
+interface V1ErrorBody {
+  error: string;
+  error_description?: string;
+}
+
 export function parseErrorResponse(status: number, body: unknown): SpiffyError {
   if (body && typeof body === "object" && "error" in body) {
+    if (typeof body.error === "string") {
+      const v1 = body as V1ErrorBody;
+      return new SpiffyError(v1.error, status, `HTTP ${status}: ${v1.error_description ?? v1.error}`);
+    }
     const structured = body as StructuredErrorBody;
     const code = structured.error?.code ?? "unknown_error";
     const message = structured.error?.message ?? `HTTP ${status}`;

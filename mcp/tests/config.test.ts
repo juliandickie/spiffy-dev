@@ -28,6 +28,8 @@ function enoent(): NodeJS.ErrnoException {
   });
 }
 
+const slashes = (path: unknown) => String(path).replaceAll("\\", "/"); // Windows
+
 describe("loadConfig", () => {
   beforeEach(() => {
     mockExecFileSync.mockReset();
@@ -62,7 +64,7 @@ describe("loadConfig", () => {
 
   it("reads api_key from ~/.config/spiffy-plugin/config.toml when env is unset", async () => {
     mockReadFileSync.mockImplementation((path: unknown) => {
-      if (String(path).endsWith("spiffy-plugin/config.toml")) {
+      if (slashes(path).endsWith("spiffy-plugin/config.toml")) {
         return 'api_key = "sk_toml_fallback"\n';
       }
       throw enoent();
@@ -80,39 +82,39 @@ describe("loadConfig", () => {
 
   it("throws a specific error naming config.toml when it contains dotenv syntax", async () => {
     mockReadFileSync.mockImplementation((path: unknown) => {
-      if (String(path).endsWith("spiffy-plugin/config.toml")) {
+      if (slashes(path).endsWith("spiffy-plugin/config.toml")) {
         return "SPIFFY_API_KEY=0000000000000000000000000000000000000000000000000000000000000000\n";
       }
       throw enoent();
     });
     const err = (await loadConfig().catch((e) => e)) as Error;
-    expect(err.message).toMatch(/spiffy-plugin\/config\.toml/);
+    expect(slashes(err.message)).toMatch(/spiffy-plugin\/config\.toml/);
     expect(err.message).toMatch(/api_key = "/);
     expect(err.message).not.toMatch(/SPIFFY_API_KEY is not set/);
   });
 
   it("throws a specific error when config.toml is valid TOML but has no api_key", async () => {
     mockReadFileSync.mockImplementation((path: unknown) => {
-      if (String(path).endsWith("spiffy-plugin/config.toml")) {
+      if (slashes(path).endsWith("spiffy-plugin/config.toml")) {
         return 'base_url = "https://api.spiffy.co"\n';
       }
       throw enoent();
     });
     const err = (await loadConfig().catch((e) => e)) as Error;
-    expect(err.message).toMatch(/spiffy-plugin\/config\.toml/);
+    expect(slashes(err.message)).toMatch(/spiffy-plugin\/config\.toml/);
     expect(err.message).toMatch(/api_key/);
     expect(err.message).not.toMatch(/SPIFFY_API_KEY is not set/);
   });
 
   it("detects the dotenv mistake when config.toml has a SPIFFY_API_KEY key instead of api_key", async () => {
     mockReadFileSync.mockImplementation((path: unknown) => {
-      if (String(path).endsWith("spiffy-plugin/config.toml")) {
+      if (slashes(path).endsWith("spiffy-plugin/config.toml")) {
         return 'SPIFFY_API_KEY = "deadbeefdeadbeefdeadbeefdeadbeef"\n';
       }
       throw enoent();
     });
     const err = (await loadConfig().catch((e) => e)) as Error;
-    expect(err.message).toMatch(/spiffy-plugin\/config\.toml/);
+    expect(slashes(err.message)).toMatch(/spiffy-plugin\/config\.toml/);
     expect(err.message).toMatch(/api_key = "/);
     expect(err.message).not.toMatch(/SPIFFY_API_KEY is not set/);
   });

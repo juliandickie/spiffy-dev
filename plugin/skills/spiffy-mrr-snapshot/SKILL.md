@@ -19,7 +19,7 @@ Get MRR from `analytics_query` first: metric `mrr` (subscriptions family), `grou
 
 Use the following MCP tools. Compose them to gather the data:
 
-1. `subscriptions_list` with `filter.status=active`, paginate to get every active subscription.
+1. `subscriptions_list` with `filter.status=active` and `per_page=100`, paginate to get every active subscription.
 2. For delta vs prior period: call again with `filter.created_at.lte` set to the start of the current period and `filter.status=active` to get "active at start of period".
 
 ## Calculation

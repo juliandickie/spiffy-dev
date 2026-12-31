@@ -50,7 +50,7 @@ async function auditedPost(
     operation,
     summary,
     responseId: String(response?.data?.id ?? "unknown"),
-  });
+  }, response);
   return response;
 }
 

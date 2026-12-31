@@ -11,14 +11,15 @@ import { WRITE_WARNING, requireConfirmation } from "./writes.js";
 // report_types_list is the authoritative discovery endpoint; do not
 // hard-code this list in prompts.
 
-const reportFilterSchema = z.object({
+// Strict, because a filter with a misspelled field would run without it.
+const reportFilterSchema = z.strictObject({
   name: z.string().describe("Filter name from report_types_list"),
   comparison: z.string().describe("Comparison operator, e.g. 'eq', 'in'"),
   values: z.array(z.unknown()).optional(),
   value: z.unknown().optional(),
 });
 
-const reportUserSchema = z.object({
+const reportUserSchema = z.strictObject({
   user_id: z.number().int().optional(),
   email: z.string().optional(),
 });
@@ -107,7 +108,7 @@ export async function createReport(
     operation: "report.create",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? "unknown"),
-  });
+  }, response);
   return response;
 }
 
@@ -133,7 +134,7 @@ export async function updateReport(
     operation: "report.update",
     summary: args.confirmation_summary,
     responseId: String(responseId ?? report_id),
-  });
+  }, response);
   return response;
 }
 
@@ -142,15 +143,18 @@ export async function deleteReport(
   args: DeleteReportArgs,
 ): Promise<unknown> {
   requireConfirmation(args.confirmed_by_user, args.confirmation_summary);
-  const response = await client.delete(`/v2/reports/${args.report_id}`);
+  const response = (await client.delete(`/v2/reports/${args.report_id}`)) ?? {
+    deleted: true,
+    report_id: args.report_id,
+  };
   writeAuditEntry({
     timestamp: new Date(),
     operator: currentOperator(),
     operation: "report.delete",
     summary: args.confirmation_summary,
     responseId: String(args.report_id),
-  });
-  return response ?? { deleted: true, report_id: args.report_id };
+  }, response);
+  return response;
 }
 
 export async function createReportRun(
