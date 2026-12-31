@@ -97,9 +97,18 @@ export async function loadConfig(): Promise<SpiffyConfig> {
 
   const apiKey = raw.startsWith("op://") ? resolveOpReference(raw).trim() : raw;
 
+  // fetch would quote such a key in its error, and that goes to the log.
+  if (/[^\x21-\x7e]/.test(apiKey)) {
+    throw new Error("The Spiffy API key holds a space, a line break or another character that no key has. Copy it again.");
+  }
+  const baseUrl = (envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co").replace(/\/+$/, "");
+  if (!/^https:\/\//i.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(baseUrl)) {
+    throw new Error("SPIFFY_BASE_URL must start with https://, because the API key is sent to it.");
+  }
+
   return {
     apiKey,
-    baseUrl: envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co",
+    baseUrl,
     // A safety switch must not read "true" as off.
     dryRun: !/^(0|false|no|off)$/i.test(envValue("SPIFFY_DRY_RUN") ?? "0"),
   };

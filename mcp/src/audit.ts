@@ -36,12 +36,13 @@ function auditLogPath(): string {
  * the write as failed and invite a second one.
  */
 export function writeAuditEntry(entry: AuditEntry, response?: unknown): void {
-  const result = (response ?? {}) as { dry_run?: boolean; audit_warning?: string };
+  const result = (response && typeof response === "object" ? response : {}) as { dry_run?: boolean; audit_warning?: string };
   if (result.dry_run === true) return;
   try {
     const path = auditLogPath();
-    mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, formatAuditLine(entry), "utf8");
+    // It holds customer emails, so only this user may read it.
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    appendFileSync(path, formatAuditLine(entry), { encoding: "utf8", mode: 0o600 });
   } catch (err) {
     result.audit_warning = `The change was made, but the audit log was not written: ${(err as Error).message}`;
     console.error(`[spiffy-mcp] ${result.audit_warning}`);

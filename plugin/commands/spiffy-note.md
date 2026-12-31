@@ -40,6 +40,8 @@ Parse `$ARGUMENTS` as follows:
 
    > ✅ Note added (ID: [note_id]).
 
+   But first look at the result. `dry_run: true` means that nothing was sent, so say that and not "added". `audit_warning` means that the note was added and the log was not, so say both. An error that says Spiffy "may still have made this change" means that you must look at the customer's notes before you try again.
+
 6. **On confirmation = no:** Tell the user "Cancelled. No note added." and stop. Do not call the write tool.
 
 ## Safety rules (never break these)

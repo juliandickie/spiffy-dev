@@ -116,33 +116,35 @@ export class SpiffyClient {
       throw new Error(`Spiffy gave no answer: ${(err as Error).message}.${UNCERTAIN}`);
     }
 
-    // Spiffy reads no idempotency key, so "a retried POST is a second write"
-    // (its API docs). A 5xx can follow a write that went through; a 429 cannot.
-    const isServerError = response.status >= 500;
-    if ((response.status === 429 || (isRead && isServerError)) && attempt < 3) {
-      const delay = this.retryDelayMs(response, attempt);
-      await this.sleepImpl(delay);
-      return this.request<T>(url, init, isRead, attempt + 1);
-    }
-
     if (!response.ok) {
-      const text = await response.text();
+      const { status } = response;
+      const text = await response.text().catch(() => ""); // the connection can drop here too
+      // Only a read is repeated. "A retried POST is a second write" (Spiffy's API docs), and a
+      // write that waits for a rate limit could go out after the user has cancelled it. A
+      // refusal for the monthly quota counts against that quota, so it is not repeated either.
+      const quotaIsUsedUp = text.includes("monthly_limit_exceeded");
+      if (isRead && ((status === 429 && !quotaIsUsedUp) || status >= 500) && attempt < 3) {
+        await this.sleepImpl(this.retryDelayMs(response, attempt));
+        return this.request<T>(url, init, isRead, attempt + 1);
+      }
       let body: unknown = text;
       try {
         body = JSON.parse(text);
       } catch {
         // Not JSON, whatever the header says. The text is the best detail there is.
       }
-      const error = parseErrorResponse(response.status, body);
-      if (!isRead && isServerError) {
-        error.message += UNCERTAIN;
-      }
+      const error = parseErrorResponse(status, body);
+      // A form often answers a finished write with a redirect.
+      if (!isRead && (status >= 500 || status < 400)) error.message += UNCERTAIN;
+      if (!isRead && status === 429 && !quotaIsUsedUp) error.message += " Nothing was changed. Try again in a minute.";
       throw error;
     }
 
-    if (response.status === 204) return undefined as unknown as T;
+    // The caller reads an id from a write's answer, so an empty one must not look like a failure.
+    const empty = (init.method === "DELETE" ? undefined : {}) as T;
+    if (response.status === 204) return empty;
     try {
-      return (await response.json()) as T;
+      return ((await response.json()) as T) ?? empty;
     } catch (err) {
       if (isRead) throw err;
       throw new Error(`Spiffy's answer could not be read: ${(err as Error).message}.${UNCERTAIN}`);
@@ -153,8 +155,9 @@ export class SpiffyClient {
     // Exponential backoff: 500ms, 1000ms, 2000ms for attempts 0, 1, 2
     const baseMs = 500 * Math.pow(2, attempt);
     // Respect X-RateLimit-Reset (Unix seconds) if present and within a reasonable range.
+    // Every answer carries it, so it only means "wait" on a 429.
     const reset = response.headers.get("X-RateLimit-Reset");
-    if (reset) {
+    if (reset && response.status === 429) {
       const resetMs = Number(reset) * 1000 - Date.now();
       if (resetMs > 0 && resetMs < 60_000) return resetMs;
     }

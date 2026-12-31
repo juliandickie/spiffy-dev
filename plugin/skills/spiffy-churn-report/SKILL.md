@@ -17,7 +17,7 @@ Get the headline numbers from `analytics_query` first: metrics `churned_subscrip
 
 ## Data sources
 
-1. `subscriptions_list` with `filter.status=canceled` and `filter.canceled_at.gte/lte` for cancellations.
+1. `subscriptions_list` with `filter.status=canceled` for cancellations. It has no date filter, so read every page and keep the ones whose `canceled_at` is in the period.
 2. `payments_list` with `filter.status=failed` and `filter.created_at.gte/lte` for failed charges.
 3. `subscriptions_list` with `filter.status=active` to compute retention denominator.
 

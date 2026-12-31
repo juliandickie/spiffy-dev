@@ -73,9 +73,9 @@ describe("writeAuditEntry", () => {
     expect(String(mkdirPath).replaceAll("\\", "/")).toContain(".local/share/spiffy-plugin");
 
     expect(mockAppendFileSync).toHaveBeenCalledTimes(1);
-    const [path, line, encoding] = mockAppendFileSync.mock.calls[0];
+    const [path, line, options] = mockAppendFileSync.mock.calls[0];
     expect(String(path).replaceAll("\\", "/")).toContain(".local/share/spiffy-plugin/audit.log");
     expect(String(line)).toContain("note.add");
-    expect(encoding).toBe("utf8");
+    expect(options).toEqual({ encoding: "utf8", mode: 0o600 });
   });
 });

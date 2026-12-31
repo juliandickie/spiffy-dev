@@ -23087,9 +23087,16 @@ See README for details.`
     );
   }
   const apiKey = raw.startsWith("op://") ? resolveOpReference(raw).trim() : raw;
+  if (/[^\x21-\x7e]/.test(apiKey)) {
+    throw new Error("The Spiffy API key holds a space, a line break or another character that no key has. Copy it again.");
+  }
+  const baseUrl = (envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co").replace(/\/+$/, "");
+  if (!/^https:\/\//i.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(baseUrl)) {
+    throw new Error("SPIFFY_BASE_URL must start with https://, because the API key is sent to it.");
+  }
   return {
     apiKey,
-    baseUrl: envValue("SPIFFY_BASE_URL") ?? "https://api.spiffy.co",
+    baseUrl,
     // A safety switch must not read "true" as off.
     dryRun: !/^(0|false|no|off)$/i.test(envValue("SPIFFY_DRY_RUN") ?? "0")
   };
@@ -23107,6 +23114,10 @@ var SpiffyError = class extends Error {
 };
 function parseErrorResponse(status, body) {
   if (body && typeof body === "object" && "error" in body) {
+    if (typeof body.error === "string") {
+      const v1 = body;
+      return new SpiffyError(v1.error, status, `HTTP ${status}: ${v1.error_description ?? v1.error}`);
+    }
     const structured = body;
     const code = structured.error?.code ?? "unknown_error";
     const message = structured.error?.message ?? `HTTP ${status}`;
@@ -23208,28 +23219,28 @@ var SpiffyClient = class {
       if (isRead) throw err;
       throw new Error(`Spiffy gave no answer: ${err.message}.${UNCERTAIN}`);
     }
-    const isServerError = response.status >= 500;
-    if ((response.status === 429 || isRead && isServerError) && attempt < 3) {
-      const delay = this.retryDelayMs(response, attempt);
-      await this.sleepImpl(delay);
-      return this.request(url, init, isRead, attempt + 1);
-    }
     if (!response.ok) {
-      const text = await response.text();
+      const { status } = response;
+      const text = await response.text().catch(() => "");
+      const quotaIsUsedUp = text.includes("monthly_limit_exceeded");
+      if (isRead && (status === 429 && !quotaIsUsedUp || status >= 500) && attempt < 3) {
+        await this.sleepImpl(this.retryDelayMs(response, attempt));
+        return this.request(url, init, isRead, attempt + 1);
+      }
       let body = text;
       try {
         body = JSON.parse(text);
       } catch {
       }
-      const error2 = parseErrorResponse(response.status, body);
-      if (!isRead && isServerError) {
-        error2.message += UNCERTAIN;
-      }
+      const error2 = parseErrorResponse(status, body);
+      if (!isRead && (status >= 500 || status < 400)) error2.message += UNCERTAIN;
+      if (!isRead && status === 429 && !quotaIsUsedUp) error2.message += " Nothing was changed. Try again in a minute.";
       throw error2;
     }
-    if (response.status === 204) return void 0;
+    const empty = init.method === "DELETE" ? void 0 : {};
+    if (response.status === 204) return empty;
     try {
-      return await response.json();
+      return await response.json() ?? empty;
     } catch (err) {
       if (isRead) throw err;
       throw new Error(`Spiffy's answer could not be read: ${err.message}.${UNCERTAIN}`);
@@ -23238,7 +23249,7 @@ var SpiffyClient = class {
   retryDelayMs(response, attempt) {
     const baseMs = 500 * Math.pow(2, attempt);
     const reset = response.headers.get("X-RateLimit-Reset");
-    if (reset) {
+    if (reset && response.status === 429) {
       const resetMs = Number(reset) * 1e3 - Date.now();
       if (resetMs > 0 && resetMs < 6e4) return resetMs;
     }
@@ -23260,6 +23271,16 @@ function normalizeFilterArgs(args) {
     out[key] = v;
   }
   return out;
+}
+function refuseUnknownArguments(server) {
+  const tool = server.tool.bind(server);
+  server.tool = (...args) => {
+    const registered = tool(...args);
+    if (registered.inputSchema) {
+      registered.inputSchema = registered.inputSchema.strict();
+    }
+    return registered;
+  };
 }
 
 // src/tools/meta.ts
@@ -23439,7 +23460,7 @@ function registerPaymentTools(server, client) {
   );
   server.tool(
     "payments_list",
-    "List payments. Filter by status ('successful', 'failed', 'refunded') for dashboards.",
+    "List payments. Filter by status ('succeeded', 'failed', 'refunded') for dashboards.",
     {
       page: external_exports.number().int().optional(),
       per_page: external_exports.number().int().optional(),
@@ -23511,12 +23532,12 @@ function auditLogPath() {
   return join2(homedir2(), ".local", "share", "spiffy-plugin", "audit.log");
 }
 function writeAuditEntry(entry, response) {
-  const result = response ?? {};
+  const result = response && typeof response === "object" ? response : {};
   if (result.dry_run === true) return;
   try {
     const path = auditLogPath();
-    mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, formatAuditLine(entry), "utf8");
+    mkdirSync(dirname(path), { recursive: true, mode: 448 });
+    appendFileSync(path, formatAuditLine(entry), { encoding: "utf8", mode: 384 });
   } catch (err) {
     result.audit_warning = `The change was made, but the audit log was not written: ${err.message}`;
     console.error(`[spiffy-mcp] ${result.audit_warning}`);
@@ -24335,6 +24356,7 @@ async function main() {
     name: "spiffy",
     version: "0.4.0"
   });
+  refuseUnknownArguments(server);
   registerMetaTools(server, client);
   registerCustomerTools(server, client);
   registerOrderTools(server, client);

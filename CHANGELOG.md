@@ -12,7 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **The key in `config.toml` was never used.** The text `${SPIFFY_API_KEY}` counted as a key, so the server used it and skipped the file. `mcp/src/config.ts` now treats unexpanded `${...}` text as not set.
 
-- **A write that got a server error was sent again, up to three more times.** Spiffy reads no idempotency key, so each repeat could be a second note, report or replacement code. Only reads are repeated after a 5xx now. The error for a write says to check before trying again. A rate limit (429) is still repeated.
+- **A write that got a server error was sent again, up to three more times.** Spiffy reads no idempotency key, so each repeat could be a second note, report or replacement code. Only reads are repeated now. The error for a write says to check before trying again. A write that meets the per-minute limit is not repeated either, because you could cancel it during the wait. Its error says that nothing was changed.
+
+- **A used-up monthly quota was asked again three times, and each refusal counts against the quota.** It is asked once now.
 
 - **A write with no clear answer did not say that it may have gone through.** A lost connection said only "fetch failed", and an answer that was not JSON gave a parser error. A redirect was followed, which turns a write into a read that looks like a success. All three are errors that say to check first.
 
@@ -25,6 +27,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A `config.toml` that could not be parsed printed the API key in the error.** Only the first line of the parser's message is shown now.
 
 - **`checkout_list` with a status filter returned a `count` for every status.** The result now has a `note` that says so.
+
+- **A tool ignored an argument it did not know.** `promo_create` with `percent: 20` made a promo with no discount and reported success. Every tool refuses an unknown argument now. The churn skill named a filter that does not exist, and that is corrected.
+
+- **`/spiffy-doctor` told Claude to print the whole API key.** It shows the first 4 characters and the length now.
+
+- **The key could go out over plain `http`.** `SPIFFY_BASE_URL` must start with `https://`, or be on `localhost`. A key with a line break in it is refused, because the error for it printed the key.
+
+- The login-link and account tools show the reason that Spiffy gives, not only the HTTP status. An empty answer to a write no longer looks like a failure. A new audit log is readable by you only.
 
 - An error page that claims to be JSON no longer hides the HTTP status, and one audit entry always stays on one line.
 

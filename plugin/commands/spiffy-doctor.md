@@ -22,21 +22,29 @@ If neither yields a key, startup fails and zero Spiffy tools register. If `confi
 
    - If it returns an authentication or authorization error, the key loaded but Spiffy rejected it. Tell the user the key was found but is invalid or revoked, and to verify it in the Spiffy dashboard under Settings - API. Stop.
 
-2. **If no Spiffy tool is available at all,** the server failed to start, which means config loading threw. Continue diagnosing.
+2. **If no Spiffy tool is available at all,** the server failed to start. Either it found no usable key, or its first call to Spiffy failed (a rejected key, or no network). Continue diagnosing.
 
-3. **Check the environment variable.** Run `printenv SPIFFY_API_KEY` via Bash.
+3. **Check the environment variable.** Run this via Bash. It shows the first 4 characters and the length, never the key. `printenv SPIFFY_API_KEY` would put the whole key in the transcript, so do not run it.
 
-   - If set and it starts with `op://`, it is a 1Password reference. Resolution needs the `op` CLI installed and signed in. Suggest the user test it with `op read "<the reference>"`.
+   ```bash
+   printf '%.4s... (%s characters)\n' "$SPIFFY_API_KEY" "${#SPIFFY_API_KEY}"
+   ```
+
+   - If it starts with `op:/`, it is a 1Password reference. Resolution needs the `op` CLI installed and signed in. Suggest that the user tests it with `op read "<the reference>"` in their own terminal, because that prints the key.
 
    - If set and non-empty otherwise, the key is present in the environment, so the failure is likely an invalid key value rather than a missing one. Report this.
 
-   - If unset, continue.
+   - If the length is 0, it is not set. Continue.
 
-4. **Inspect the TOML fallback file.** Check whether `~/.config/spiffy-plugin/config.toml` exists via Bash (`ls -l` then read it).
+4. **Inspect the TOML fallback file.** Check whether `~/.config/spiffy-plugin/config.toml` exists via Bash with `ls -l`. Then show its lines with the values cut to 4 characters. Do not read the file any other way.
+
+   ```bash
+   sed -E 's/(=[[:space:]]*["'"'"']?.{0,4}).*/\1.../' ~/.config/spiffy-plugin/config.toml
+   ```
 
    - If it does not exist and the env var is unset, that is the whole problem. The user has not configured a key at all. Give them the two correct options verbatim, the `SPIFFY_API_KEY` env var, or creating the TOML file with `api_key = "..."`.
 
-   - If it exists, read it and classify the content.
+   - If it exists, classify the content.
 
      - Contains `SPIFFY_API_KEY=` or other `KEY=value` dotenv lines. This is the most common mistake. The file is dotenv but `config.toml` must be TOML. Tell the user to replace the entire file with exactly `api_key = "their_actual_key"` (TOML, quoted, the key literally named `api_key`).
 

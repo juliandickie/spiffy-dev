@@ -15,8 +15,20 @@ import { SpiffyClient } from "../src/client.js";
 import { loadConfig } from "../src/config.js";
 import { formatAuditLine } from "../src/audit.js";
 import { listCheckouts } from "../src/tools/checkouts.js";
-import { deleteReport } from "../src/tools/reports.js";
-import { addCustomerNote } from "../src/tools/writes.js";
+import * as logins from "../src/tools/logins.js";
+import * as promos from "../src/tools/promos.js";
+import * as reports from "../src/tools/reports.js";
+import * as writes from "../src/tools/writes.js";
+import { refuseUnknownArguments } from "../src/tools/util.js";
+import { registerPaymentTools } from "../src/tools/payments.js";
+import { registerOrderTools } from "../src/tools/orders.js";
+import { registerSubscriptionTools } from "../src/tools/subscriptions.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+const { addCustomerNote } = writes;
+const { deleteReport } = reports;
 
 const config = { apiKey: "k", baseUrl: "https://api.spiffy.co", dryRun: false };
 const nosleep = () => Promise.resolve();
@@ -45,13 +57,32 @@ describe("a write that may have gone through is not sent again", () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 
-  it("still repeats a write that was rate limited, and a read that failed", async () => {
-    const limited = vi.fn().mockResolvedValueOnce(json(429, {})).mockResolvedValueOnce(json(201, { id: 1 }));
-    await new SpiffyClient(config, limited, nosleep).post("/v2/x", {});
-    expect(limited).toHaveBeenCalledTimes(2);
-    const read = vi.fn().mockResolvedValueOnce(json(503, {})).mockResolvedValueOnce(json(200, {}));
-    await new SpiffyClient(config, read, nosleep).postRead("/v2/analytics/query", {});
-    expect(read).toHaveBeenCalledTimes(2);
+  it("does not wait out a rate limit, because the user can cancel in the meantime", async () => {
+    const limited = vi.fn().mockImplementation(async () => json(429, { error: { code: "rate_limit_exceeded", message: "Too many requests" } }));
+    await expect(new SpiffyClient(config, limited, nosleep).post("/v2/x", {})).rejects.toThrow(/Too many requests.*Nothing was changed/);
+    expect(limited).toHaveBeenCalledTimes(1);
+  });
+
+  it("still repeats a read, but not once the monthly quota is used up", async () => {
+    const waits: number[] = [];
+    const later = { "X-RateLimit-Reset": String(Math.floor(Date.now() / 1000) + 40) };
+    const read = vi.fn().mockResolvedValueOnce(new Response("{}", { status: 500, headers: later })).mockResolvedValueOnce(json(200, {}));
+    await new SpiffyClient(config, read, async (ms) => void waits.push(ms)).postRead("/v2/analytics/query", {});
+    expect(waits).toEqual([500]); // that header says how long to wait only on a 429
+    expect(read.mock.calls[0]![1]).toMatchObject({ redirect: "follow" });
+    const used = vi.fn().mockImplementation(async () => json(429, { error: { code: "monthly_limit_exceeded", message: "Monthly API request limit exceeded" } }));
+    await expect(new SpiffyClient(config, used, nosleep).get("/v2/x")).rejects.toThrow(/Monthly/);
+    expect(used).toHaveBeenCalledTimes(1);
+    const refused = (await new SpiffyClient(config, used, nosleep).post("/v2/x", {}).catch((e) => e)) as Error;
+    expect(refused.message).not.toMatch(/minute/);
+  });
+
+  it("never waits longer than a minute for a rate limit", async () => {
+    const waits: number[] = [];
+    const headers = { "X-RateLimit-Reset": String(Math.floor(Date.now() / 1000) + 3600) };
+    const f = vi.fn().mockResolvedValueOnce(new Response("{}", { status: 429, headers })).mockResolvedValueOnce(json(200, {}));
+    await new SpiffyClient(config, f, async (ms) => void waits.push(ms)).get("/v2/x");
+    expect(waits).toEqual([500]);
   });
 });
 
@@ -59,6 +90,11 @@ describe("a write with no clear answer says that it may have gone through", () =
   const unclear = {
     "a lost connection": async () => { throw new TypeError("fetch failed"); },
     "an answer that is not JSON": async () => new Response("<html>", { status: 200 }),
+    "a server error that is cut off": async () => {
+      const response = new Response("{", { status: 500 });
+      response.text = async () => { throw new TypeError("terminated"); };
+      return response;
+    },
   };
   it.each(Object.entries(unclear))("%s", async (_, answer) => {
     const client = new SpiffyClient(config, vi.fn().mockImplementation(answer), nosleep);
@@ -69,7 +105,10 @@ describe("a write with no clear answer says that it may have gone through", () =
 
   it("does not follow a redirect, which would turn the write into a read", async () => {
     const f = vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location: "/login" } }));
-    await expect(new SpiffyClient(config, f, nosleep).post("/v2/x", {})).rejects.toMatchObject({ status: 302 });
+    await expect(new SpiffyClient(config, f, nosleep).post("/v2/x", {})).rejects.toMatchObject({
+      status: 302,
+      message: expect.stringMatching(/may still have made this change/),
+    });
     expect(f.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
   });
 });
@@ -106,18 +145,117 @@ describe("audit log", () => {
   });
 });
 
+describe("every write", () => {
+  const yes = { confirmed_by_user: true as const, confirmation_summary: "Approved" };
+  type Write = (client: SpiffyClient) => Promise<unknown>;
+  const all: Record<string, Write> = {
+    addCustomerNote: (c) => writes.addCustomerNote(c, { ...yes, customer_id: 1, notes: "n" }),
+    createPromo: (c) => writes.createPromo(c, { ...yes, code: "A" }),
+    updatePromo: (c) => writes.updatePromo(c, { ...yes, id: 1, name: "n" }),
+    issuePromoCode: (c) => promos.issuePromoCode(c, { ...yes, promo_id: 1, customer_id: 2 }),
+    revokePromoCode: (c) => promos.revokePromoCode(c, { ...yes, promo_id: 1, code_id: 2 }),
+    reissuePromoCode: (c) => promos.reissuePromoCode(c, { ...yes, promo_id: 1, code_id: 2 }),
+    createReport: (c) => reports.createReport(c, { ...yes, type: "product_sales" }),
+    updateReport: (c) => reports.updateReport(c, { ...yes, report_id: 1, name: "n" }),
+    deleteReport: (c) => reports.deleteReport(c, { ...yes, report_id: 1 }),
+    customerLink: (c) => logins.createCustomerMagicLink(c, { ...yes, customer_id: 1 }),
+    customerLinkByEmail: (c) => logins.createCustomerMagicLinkByEmail(c, { ...yes, email: "a@b.co" }),
+    affiliateLink: (c) => logins.createAffiliateMagicLink(c, { ...yes, affiliate_id: 1 }),
+  };
+
+  it.each(Object.entries(all))("%s sends and logs nothing in a dry run", async (_, write) => {
+    const f = vi.fn();
+    expect(await write(new SpiffyClient({ ...config, dryRun: true }, f))).toMatchObject({ dry_run: true });
+    expect(f).not.toHaveBeenCalled();
+    expect(fsMock.appendFileSync).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.entries(all))("%s is logged once, and an empty answer or a full disk does not make it fail", async (_, write) => {
+    const answers = [new Response(null, { status: 204 }), json(200, null), json(200, { data: { id: 9 } })];
+    const client = new SpiffyClient(config, vi.fn().mockImplementation(async () => answers.shift()));
+    await write(client);
+    await write(client);
+    expect(fsMock.appendFileSync).toHaveBeenCalledTimes(2);
+    expect(fsMock.appendFileSync.mock.calls[0]![2]).toMatchObject({ mode: 0o600 });
+    fsMock.appendFileSync.mockImplementation(() => { throw new Error("ENOSPC"); });
+    expect(await write(client)).toMatchObject({ audit_warning: expect.stringMatching(/ENOSPC/) });
+  });
+});
+
+describe("tools", () => {
+  const connect = async (register: (server: McpServer) => void) => {
+    const server = new McpServer({ name: "t", version: "0" });
+    refuseUnknownArguments(server);
+    register(server);
+    const client = new Client({ name: "c", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    return client;
+  };
+
+  it("refuse an argument they do not know, so no promo is made without its discount", async () => {
+    const f = vi.fn().mockImplementation(async () => json(201, { data: { id: 1 } }));
+    const client = await connect((s) => writes.registerWriteTools(s, new SpiffyClient(config, f)));
+    const yes = { confirmed_by_user: true, confirmation_summary: "Approved", code: "A1" };
+    const wrong = await client.callTool({ name: "promo_create", arguments: { ...yes, percent: 20 } });
+    expect(wrong.isError).toBe(true);
+    expect(JSON.stringify(wrong.content)).toMatch(/percent/);
+    expect(f).not.toHaveBeenCalled();
+    const right = await client.callTool({ name: "promo_create", arguments: { ...yes, onetime_discount_type: "percent", onetime_discount_offset: 20 } });
+    expect(right.isError).toBeFalsy();
+  });
+
+  it("take every filter that a skill tells Claude to send", async () => {
+    const { readFileSync, readdirSync } = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const api = new SpiffyClient(config, vi.fn());
+    const client = await connect((s) => { registerPaymentTools(s, api); registerOrderTools(s, api); registerSubscriptionTools(s, api); });
+    const known = new Map((await client.listTools()).tools.map((x) => [x.name, Object.keys(x.inputSchema.properties ?? {})]));
+    const skills = new URL("../../plugin/skills/", import.meta.url);
+    let checked = 0;
+    for (const skill of readdirSync(skills)) {
+      for (const line of readFileSync(new URL(`${skill}/SKILL.md`, skills), "utf8").split("\n")) {
+        const tool = [...known.keys()].find((name) => line.includes(`\`${name}\``));
+        if (!tool) continue;
+        for (const [, field, both] of line.matchAll(/(filter\.[a-z_.]*[a-z])(\/lte)?/g)) {
+          const names = both ? [field!, field!.replace(/gte$/, "lte")] : [field!];
+          for (const name of names) expect(known.get(tool), `${skill}: ${tool}`).toContain(name);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+});
+
 describe("config", () => {
   const saved = { ...process.env };
   afterEach(() => {
     process.env = { ...saved };
   });
 
-  it.each([["1", true], ["true", true], ["yes", true], ["0", false], ["false", false], ["", false], ["${SPIFFY_DRY_RUN}", false]])(
+  it.each([["1", true], ["true", true], ["yes", true], ["0", false], ["false", false], ["No", false], ["OFF", false], ["", false], ["${SPIFFY_DRY_RUN}", false]])(
     "SPIFFY_DRY_RUN=%s gives dryRun %s",
     async (value, expected) => {
       process.env.SPIFFY_API_KEY = "k";
       process.env.SPIFFY_DRY_RUN = value;
       expect((await loadConfig()).dryRun).toBe(expected);
+    },
+  );
+
+  it("refuses a key that fetch would quote in an error, without quoting it", async () => {
+    process.env.SPIFFY_API_KEY = "abc123SECRET\nsecond";
+    const err = (await loadConfig().catch((e) => e)) as Error;
+    expect(err.message).toMatch(/line break/);
+    expect(err.message).not.toMatch(/SECRET/);
+  });
+
+  it.each([["http://api.spiffy.co", false], ["http://localhost.evil.com", false], ["api.spiffy.co", false], ["http://localhost:8787/", true], ["https://x.test/", true]])(
+    "SPIFFY_BASE_URL=%s accepted: %s",
+    async (url, accepted) => {
+      process.env.SPIFFY_API_KEY = "k";
+      process.env.SPIFFY_BASE_URL = url;
+      if (accepted) expect((await loadConfig()).baseUrl).toBe(url.slice(0, -1));
+      else await expect(loadConfig()).rejects.toThrow(/https/);
     },
   );
 
@@ -136,6 +274,11 @@ it("reports the HTTP status when an error body claims to be JSON and is not", as
     new Response("<html>Bad request</html>", { status: 400, headers: { "content-type": "application/json" } }),
   );
   await expect(new SpiffyClient(config, f).get("/v2/x")).rejects.toMatchObject({ status: 400 });
+});
+
+it("shows the reason that a v1 endpoint gives", async () => {
+  const f = vi.fn().mockResolvedValue(json(404, { error: "not_found", error_description: "Customer not found" }));
+  await expect(new SpiffyClient(config, f).post("/v1/customers/1/login", {})).rejects.toMatchObject({ code: "not_found", message: "HTTP 404: Customer not found" });
 });
 
 it("says that count covers every status when checkout_list is filtered", async () => {
