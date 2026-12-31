@@ -140,6 +140,12 @@ const scopeTargetSchema = z.strictObject({
   id: z.number().int().positive(),
 });
 
+// Every date that Spiffy stores is an exact moment, and a date alone would leave the
+// moment to a guess: midnight UTC is 10 am in Brisbane.
+const instant = z.string().datetime({
+  message: "needs a date, a time and a Z, for example 2026-05-16T12:00:00Z",
+});
+
 // zod shapes for the promo fields; `nullable` adds .nullable() for update.
 function promoFieldShape(nullable: boolean) {
   const n = <T extends z.ZodTypeAny>(t: T) =>
@@ -172,10 +178,13 @@ function promoFieldShape(nullable: boolean) {
       "percent: 0 to 100. amount: smallest currency unit, so $50.00 = 5000.",
     ),
     subscription_duration_in_months: n(z.number().int().nonnegative()).describe("0 = forever"),
-    starts_at: n(z.string()).describe(
+    starts_at: n(instant).describe(
       "ISO-8601. The promo is not servable before this instant (status 'scheduled'). Omit for immediately.",
     ),
-    expire_at: n(z.string()).describe("ISO-8601 expiry"),
+    expire_at: n(instant).describe(
+      "ISO-8601. The promo stops working at this instant. To keep it working for a whole day " +
+        "in every time zone, send 12:00:00Z on the day after.",
+    ),
     order_limit: n(z.number().int().nonnegative()).describe(
       "Max total orders (0 = unlimited). For single-use, set to 1.",
     ),
