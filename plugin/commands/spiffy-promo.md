@@ -117,7 +117,7 @@ If any required field is missing (customer, discount, or checkout), ask the user
 
    - Read every entry in `checks[]`. If any check fails, show the failing checks with their `detail` and do not present the message as ready. Offer `promo_update` (a partial update, so send only the field to fix) where the fix is a field on the promo.
 
-9. **On success, output what follows.** `dry_run: true` in the result means that nothing was created, so say that instead. `audit_warning` means that the promo exists and the log does not have it, so add that. After an error that says Spiffy "may still have made this change", look for the code with `promo_check` before you try again.
+9. **On success, output what follows.** `dry_run: true` in the result means that nothing was created, so say that instead. `audit_warning` means that the promo exists and the log does not have it, so add that. After an error that says Spiffy "may still have made this change", call `promo_check` with only the code, and read only `promotion_found`. If it passes, the promo exists: do not create another one, take its ID from `promo.id`, and go on with step 8. If it fails, nothing was created, so you can send the same `promo_create` again.
 
    **Part A - Status:**
 

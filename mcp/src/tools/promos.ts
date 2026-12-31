@@ -173,12 +173,12 @@ export function registerPromoTools(
 ): void {
   server.tool(
     "promo_list",
-    "List promos of every status. Use search or per_page: an account can have hundreds, and " +
-      "the answer can take 30 seconds. To see whether one exact code exists, promo_check is " +
-      "faster. total counts every match. Each promo carries code (null for unique mode), name, mode " +
+    "List scheduled, active and expired promos (promo_get also reads a deleted one). An account " +
+      "can have hundreds, so use search or per_page to keep the answer small. Every call takes up " +
+      "to 30 seconds whatever you ask for, so make one good search, not page after page. To see " +
+      "whether one exact code exists, promo_check is faster. total counts every match. Each promo carries code (null for unique mode), name, mode " +
       "(shared or unique), application (checkouts or products), scope_targets, starts_at, " +
-      "expire_at, status (scheduled, active, expired or inactive), summary, " +
-      "issued_count, redeemed_count, customer_count and attachments. Amount discounts " +
+      "expire_at, status, summary, issued_count, redeemed_count, customer_count and attachments. Amount discounts " +
       "are in the smallest currency unit (cents).",
     {
       page: z.number().int().positive().optional().describe("25 a page unless per_page says otherwise."),

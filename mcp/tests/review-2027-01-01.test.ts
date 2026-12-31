@@ -210,6 +210,15 @@ describe("tools", () => {
     expect(right.isError).toBeFalsy();
   });
 
+  it("promo_list searches and pages itself, 25 at a time", async () => {
+    const data = Array.from({ length: 31 }, (_, i) => ({ id: i, code: i ? `SALE${i}` : "OTHER", name: null }));
+    const f = vi.fn().mockImplementation(async () => json(200, { data }));
+    const client = await connect((s) => promos.registerPromoTools(s, new SpiffyClient(config, f)));
+    const answer = await client.callTool({ name: "promo_list", arguments: { search: "sale", page: 2 } });
+    const { total, data: page } = JSON.parse((answer.content as Array<{ text: string }>)[0].text);
+    expect([total, page.length, page[0].id]).toEqual([30, 5, 26]);
+  });
+
   it("refuse an unknown field inside a value too", async () => {
     const f = vi.fn().mockImplementation(async () => json(200, {}));
     const api = new SpiffyClient(config, f);
