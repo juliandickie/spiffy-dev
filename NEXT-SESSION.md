@@ -1,6 +1,10 @@
-# NEXT SESSION - Spiffy plugin 0.4.0 (r87 Promotions) awaits a publish token and release
+# NEXT SESSION - Spiffy plugin 0.4.0 is released, the publish token is still expired
 
-**Update, 2027-01-01.** The r87 work, pull request 24 and pull request 25 are merged. The live create test (item 2 below) passed on account 1008: product scope, all 11 checks, and $1 off on the logged-out checkout. Test promo 29205 is expired and unused. The release now needs only the publish token (item 3) and Julian's go for the tag. Before you tag, move the "Unreleased" lines in `CHANGELOG.md` under 0.4.0. The rest of this file is as written on 2026-11-19.
+**Update, 2027-01-01.** 0.4.0 is released on Julian's go: the r87 promotions work and pull requests 24 to 27. The live create test (item 2 below) passed on account 1008, and test promo 29205 is expired and unused.
+
+**Still open:** item 3 below. `SPIFFY_PLUGIN_PUBLISH_TOKEN` dates from May 2026 and has expired, so 0.4.0 was published by hand with the steps in `.github/workflows/publish-plugin.yml`, as 0.3.0 was. After Julian replaces the token, run the failed "Publish plugin" job for `v0.4.0` again. "No changes to publish" means that the token works.
+
+The rest of this file is as written on 2026-11-19.
 
 Updated 2026-11-19 by the session that brought the plugin up to Spiffy release r87. The work is on branch `feat/r87-promotions` with a PR open against main. Nothing is merged, tagged or published.
 
