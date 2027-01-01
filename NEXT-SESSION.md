@@ -1,8 +1,10 @@
-# NEXT SESSION - Spiffy plugin 0.4.0 is released, the publish token is still expired
+# NEXT SESSION - Spiffy plugin 0.4.0 is released, and publishing works again
 
 **Update, 2027-01-01.** 0.4.0 is released on Julian's go: the r87 promotions work and pull requests 24 to 27. The live create test (item 2 below) passed on account 1008, and test promo 29205 is expired and unused.
 
-**Still open:** item 3 below. `SPIFFY_PLUGIN_PUBLISH_TOKEN` dates from May 2026 and has expired, so 0.4.0 was published by hand with the steps in `.github/workflows/publish-plugin.yml`, as 0.3.0 was. After Julian replaces the token, run the failed "Publish plugin" job for `v0.4.0` again. "No changes to publish" means that the token works.
+**Publishing works again.** The old `SPIFFY_PLUGIN_PUBLISH_TOKEN` had expired, so 0.4.0 was first published by hand, as 0.3.0 was. Julian replaced the token the same day (item 3 below is done). The publish job for `v0.4.0` then ran green and found nothing to change, so the files published by hand are the ones that it builds.
+
+**To test a token without a release,** run the last publish job again and read the log of its "Create release" step. "Release.tag_name already exists" means that GitHub accepted the token for a write. A green job or "No changes to publish" alone proves nothing, because the public repo can be read without a valid token.
 
 The rest of this file is as written on 2026-11-19.
 
