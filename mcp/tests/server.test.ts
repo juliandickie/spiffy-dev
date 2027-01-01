@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,6 +44,26 @@ describe("the built server", () => {
     for (const { name } of tools.filter((tool) => !bare.includes(tool))) {
       const refused = await client.callTool({ name, arguments: { not_an_argument: 1 } });
       expect([refused.isError, JSON.stringify(refused.content)], name).toEqual([true, expect.stringContaining("not_an_argument")]);
+    }
+  });
+  it("asks the user before every write, and before nothing else", async () => {
+    const plugin = (path: string) => JSON.parse(readFileSync(new URL(`../../plugin/${path}`, import.meta.url), "utf8"));
+    const [{ matcher, hooks }] = plugin("hooks/hooks.json").hooks.PreToolUse;
+    const prefix = `mcp__plugin_${plugin(".claude-plugin/plugin.json").name}_${Object.keys(plugin(".mcp.json").mcpServers)[0]}__`;
+    const { tools } = await client.listTools();
+    for (const { name, inputSchema } of tools) {
+      expect(new RegExp(matcher).test(prefix + name), name).toBe("confirmed_by_user" in (inputSchema.properties ?? {}));
+    }
+    const [, json] = hooks[0].command.match(/^echo '([^'\\]+)'$/);
+    expect(JSON.parse(json).hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "ask" });
+  });
+
+  it("refuses a promo date with no time, which Spiffy would have to guess", async () => {
+    const promo = { code: "MAY", onetime_discount_type: "percent", onetime_discount_offset: 10, confirmed_by_user: true, confirmation_summary: "s" };
+    for (const field of ["expire_at", "starts_at"]) {
+      const refused = await client.callTool({ name: "promo_create", arguments: { ...promo, [field]: "2026-05-15" } });
+      expect([refused.isError, JSON.stringify(refused.content)], field).toEqual([true, expect.stringContaining("2026-05-16T12:00:00Z")]);
+      expect((await client.callTool({ name: "promo_create", arguments: { ...promo, [field]: "2026-05-16T12:00:00Z" } })).isError, field).toBeFalsy();
     }
   });
 });

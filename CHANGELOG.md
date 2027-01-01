@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Claude Code now asks you before every Spiffy write,** also in auto mode and when you allowed the tool earlier. The question comes from a hook in the plugin (`plugin/hooks/hooks.json`), so it does not depend on Claude following the command text. It covers notes, promos, promo codes, reports and login links. A run that nobody watches (`claude -p`) refuses these writes.
+
+### Changed
+
+- **A promo now works until the end of its last day in every time zone.** `/spiffy-promo` sent a date with no time, and midnight UTC is 10 am in Brisbane. It sends noon UTC on the next day now. `promo_create` and `promo_update` refuse a date with no time.
+
 ### Fixed
 
 - **The server failed to start unless `SPIFFY_BASE_URL` was set.** `plugin/.mcp.json` named three environment variables with no default, and Claude Code passes the text `${SPIFFY_BASE_URL}` through when the variable is not set. The server then used that text as the web address. All three now have an empty default.

@@ -63,7 +63,9 @@ If any required field is missing (customer, discount, or checkout), ask the user
 
 5. **Compute the dates and amounts.**
 
-   - `expire_at`: `Nd` is today plus N days, `end-of-month` is the last day of this month, `YYYY-MM-DD` is as given.
+   - The last day: `Nd` is today plus N days, `end-of-month` is the last day of this month, `YYYY-MM-DD` is as given. This is the day to show in the summary and in the customer message.
+
+   - `expire_at`: 12:00:00Z on the day after the last day. For a last day of 2026-05-15, send `2026-05-16T12:00:00Z`. The last day has then ended in every time zone, so the date in the message is true for every customer. Never send a date alone.
 
    - `--percent N`: discount type `percent`, offset `N` (0 to 100).
 
